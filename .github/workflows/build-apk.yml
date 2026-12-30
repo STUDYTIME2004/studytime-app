@@ -69,13 +69,12 @@ jobs:
                   os.makedirs(out_dir, exist_ok=True)
                   resized = img.resize((px, px), Image.LANCZOS)
                   resized.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
-                  resized.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG") 
+                  resized.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
                   resized.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
 
               anydpi_dir = os.path.join(res_dir, "mipmap-anydpi-v26")
               if os.path.exists(anydpi_dir):
                   shutil.rmtree(anydpi_dir)
-
 
           drawable_dir = os.path.join(res_dir, "drawable")
           os.makedirs(drawable_dir, exist_ok=True)
@@ -101,6 +100,9 @@ jobs:
           import android.app.PendingIntent;
           import android.content.Context;
           import android.content.Intent;
+          import android.media.AudioAttributes;
+          import android.media.RingtoneManager;
+          import android.net.Uri;
           import android.os.Build;
           import androidx.core.app.NotificationCompat;
           import com.getcapacitor.Plugin;
@@ -111,12 +113,14 @@ jobs:
           @CapacitorPlugin(name = "CountdownNotification")
           public class CountdownNotificationPlugin extends Plugin {
               private static final String CHANNEL_ID = "studytime_live_timer";
+              private static final String ALARM_CHANNEL_ID = "studytime_finish_alarm";
               private static final int NOTIFICATION_ID = 202601;
 
               private void ensureChannel(Context ctx) {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-                      if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+                      if (nm == null) return;
+                      if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                           NotificationChannel channel = new NotificationChannel(
                               CHANNEL_ID,
                               "Active Countdown Timer",
@@ -125,6 +129,26 @@ jobs:
                           channel.setDescription("Shows your live StudyTime countdown in the notification bar.");
                           channel.setShowBadge(false);
                           nm.createNotificationChannel(channel);
+                      }
+                      if (nm.getNotificationChannel(ALARM_CHANNEL_ID) == null) {
+                          NotificationChannel alarmChannel = new NotificationChannel(
+                              ALARM_CHANNEL_ID,
+                              "Timer Finished Alarm",
+                              NotificationManager.IMPORTANCE_HIGH
+                          );
+                          alarmChannel.setDescription("Loud alarm alert when your StudyTime countdown finishes.");
+                          alarmChannel.enableVibration(true);
+                          alarmChannel.setVibrationPattern(new long[]{0, 500, 200, 500, 200, 800});
+                          Uri alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                          if (alarmSound == null) {
+                              alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                          }
+                          AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_ALARM)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                              .build();
+                          alarmChannel.setSound(alarmSound, audioAttrs);
+                          nm.createNotificationChannel(alarmChannel);
                       }
                   }
               }
@@ -153,6 +177,7 @@ jobs:
                       .setShowWhen(true)
                       .setUsesChronometer(true)
                       .setChronometerCountDown(true)
+                      .setTimeoutAfter(Math.max(1000L, endTime - System.currentTimeMillis()))
                       .setOngoing(true)
                       .setOnlyAlertOnce(true)
                       .setContentIntent(pendingIntent)
