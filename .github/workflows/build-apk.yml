@@ -47,6 +47,7 @@ jobs:
 
       - name: Copy StudyTime launcher icon & create notification icon
         run: |
+          python3 -m pip install pillow
           python3 - << 'PY'
           import os
           from PIL import Image, ImageDraw
