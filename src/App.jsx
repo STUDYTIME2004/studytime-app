@@ -1334,14 +1334,35 @@ export default function App() {
   }
 
   function handleEditTask(id, newText, newDurationSeconds) {
-    if (activeTaskId === id && newDurationSeconds === null) {
-      setActiveTaskId(null);
-      setActiveEndTime(null);
+    const existingTask = tasks.find((t) => t.id === id);
+    const durationChanged = existingTask
+      ? existingTask.durationSeconds !== newDurationSeconds
+      : true;
+
+    // If this task's countdown is actively running, keep it running smoothly:
+    // - If timer was removed, stop it.
+    // - If duration was changed (even WITHOUT pausing!), immediately reset
+    //   `activeEndTime` so the next tick uses the new edited time instead of
+    //   snapping back to the old countdown.
+    if (activeTaskId === id) {
+      if (newDurationSeconds === null) {
+        setActiveTaskId(null);
+        setActiveEndTime(null);
+      } else if (durationChanged) {
+        setActiveEndTime(Date.now() + newDurationSeconds * 1000);
+        setFinishedBannerText(null);
+        showAppNotification(
+          'StudyTime — Timer Updated',
+          `${newText} · ${formatDuration(newDurationSeconds)} remaining`,
+          { tag: 'studytime-running', silent: true }
+        );
+      }
     }
+
     setTasks((prevTasks) =>
       prevTasks.map((task) => {
         if (task.id !== id) return task;
-        const durationChanged = task.durationSeconds !== newDurationSeconds;
+        const changed = task.durationSeconds !== newDurationSeconds;
         return {
           ...task,
           text: newText,
@@ -1349,7 +1370,7 @@ export default function App() {
           remainingSeconds:
             newDurationSeconds === null
               ? null
-              : durationChanged
+              : changed
                 ? newDurationSeconds
                 : task.remainingSeconds,
         };
