@@ -242,6 +242,83 @@ async function clearTimerNotifications(tags = ['studytime-running', 'studytime-f
   }
 }
 
+// =============================================================================
+// NATIVE ANDROID BRIDGE (Capacitor v2.0)
+// Automatically activates inside the native Capacitor APK to show:
+//   - Your own StudyTime notification icon (ZERO Chrome logo!)
+//   - A real live ticking countdown every second (Android Chronometer)
+//   - Guaranteed native finish alarm even when the phone is locked
+// Falls back smoothly to web notifications in Canvas, Chrome, and iPhone Safari.
+// =============================================================================
+
+const FINISH_ALARM_ID = 202602;
+
+function getNativePlugins() {
+  if (typeof window === 'undefined' || !window.Capacitor) return null;
+  if (typeof window.Capacitor.isNativePlatform === 'function' && !window.Capacitor.isNativePlatform()) {
+    return null;
+  }
+  return window.Capacitor.Plugins || null;
+}
+
+async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining) {
+  const native = getNativePlugins();
+  if (native) {
+    try {
+      if (native.CountdownNotification) {
+        await native.CountdownNotification.start({
+          title: 'StudyTime',
+          body: taskText,
+          endTime: endTimeMs,
+        });
+      }
+      if (native.LocalNotifications) {
+        await native.LocalNotifications.cancel({
+          notifications: [{ id: FINISH_ALARM_ID }],
+        });
+        await native.LocalNotifications.schedule({
+          notifications: [
+            {
+              id: FINISH_ALARM_ID,
+              title: 'StudyTime — Finished!',
+              body: `Time is up for: "${taskText}". Great work!`,
+              schedule: { at: new Date(endTimeMs), allowWhileIdle: true },
+            },
+          ],
+        });
+      }
+      return;
+    } catch {
+      // Fall through to web notifications if native call fails
+    }
+  }
+
+  showAppNotification(
+    'StudyTime — Countdown Running',
+    `${taskText} · ${formatDuration(secondsRemaining)} remaining`,
+    { tag: 'studytime-running', silent: true }
+  );
+}
+
+async function stopLiveTimerAlert() {
+  const native = getNativePlugins();
+  if (native) {
+    try {
+      if (native.CountdownNotification) {
+        await native.CountdownNotification.stop();
+      }
+      if (native.LocalNotifications) {
+        await native.LocalNotifications.cancel({
+          notifications: [{ id: FINISH_ALARM_ID }],
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+  stopLiveTimerAlert();
+}
+
 function createTaskId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -1385,6 +1462,17 @@ export default function App() {
   }, [activeTaskId, activeEndTime]);
 
   async function handleEnableNotifications() {
+    const native = getNativePlugins();
+    if (native && native.LocalNotifications) {
+      try {
+        const status = await native.LocalNotifications.requestPermissions();
+        const granted = status && status.display === 'granted';
+        setNotifPermission(granted ? 'granted' : 'denied');
+        return;
+      } catch {
+        // fallback to web permission request below
+      }
+    }
     try {
       if (!('Notification' in window)) return;
       const result = await Notification.requestPermission();
@@ -1445,7 +1533,7 @@ export default function App() {
       if (activeTaskId === id) {
         setActiveTaskId(null);
         setActiveEndTime(null);
-        clearTimerNotifications();
+        stopLiveTimerAlert();
       }
       if (lastFocusedTaskId === id) {
         setLastFocusedTaskId(null);
@@ -1475,15 +1563,11 @@ export default function App() {
       if (newDurationSeconds === null) {
         setActiveTaskId(null);
         setActiveEndTime(null);
-        clearTimerNotifications();
+        stopLiveTimerAlert();
       } else if (durationChanged) {
         setActiveEndTime(Date.now() + newDurationSeconds * 1000);
         setFinishedBannerText(null);
-        showAppNotification(
-          'StudyTime — Timer Updated',
-          `${newText} · ${formatDuration(newDurationSeconds)} remaining`,
-          { tag: 'studytime-running', silent: true }
-        );
+        startLiveTimerAlert(newText, Date.now() + newDurationSeconds * 1000, newDurationSeconds);
       }
     }
 
@@ -1510,9 +1594,9 @@ export default function App() {
     if (activeTaskId === id) {
       setActiveTaskId(null);
       setActiveEndTime(null);
-      clearTimerNotifications();
+      stopLiveTimerAlert();
     } else if (lastFocusedTaskId === id) {
-      clearTimerNotifications();
+      stopLiveTimerAlert();
     }
     if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
     if (nextPromptTaskId === id) setNextPromptTaskId(null);
@@ -1565,7 +1649,7 @@ export default function App() {
       );
       setActiveTaskId(null);
       setActiveEndTime(null);
-      clearTimerNotifications(['studytime-running']);
+      stopLiveTimerAlert();
     } else {
       // If a finished timer is restarted, reset it first
       const secondsToRun =
@@ -1581,11 +1665,7 @@ export default function App() {
       setActiveTaskId(id);
       setActiveEndTime(nextEndTime);
       setLastFocusedTaskId(id);
-      showAppNotification(
-        'StudyTime — Countdown Running',
-        `${target.text} · ${formatDuration(secondsToRun)} remaining`,
-        { tag: 'studytime-running', silent: true }
-      );
+      startLiveTimerAlert(target.text, nextEndTime, secondsToRun);
     }
   }
 
@@ -1593,7 +1673,7 @@ export default function App() {
     if (activeTaskId === id) {
       setActiveTaskId(null);
       setActiveEndTime(null);
-      clearTimerNotifications();
+      stopLiveTimerAlert();
     }
     setFinishedBannerText(null);
     setTasks((prevTasks) =>
@@ -1648,11 +1728,7 @@ export default function App() {
         setActiveEndTime(Date.now() + nextSeconds * 1000);
         setLastFocusedTaskId(nextTask.id);
         setNextPromptTaskId(null);
-        showAppNotification(
-          'StudyTime — Next Task Started',
-          `${nextTask.text} · ${formatDuration(nextSeconds)} remaining`,
-          { tag: 'studytime-running', silent: true }
-        );
+        startLiveTimerAlert(nextTask.text, Date.now() + nextSeconds * 1000, nextSeconds);
       } else {
         // Next task has no timer yet — invite the user to set one or just start it
         setNextPromptTaskId(nextTask.id);
