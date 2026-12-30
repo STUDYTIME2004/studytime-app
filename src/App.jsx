@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Timer,
   Bell,
+  BellRing,
   ArrowRight,
   ClipboardList,
 } from 'lucide-react';
@@ -132,6 +133,96 @@ function buildCalendarCells(year, month) {
     cells.push(toDateKey(new Date(year, month, day)));
   }
   return cells;
+}
+
+const ACTIVE_TIMER_STORAGE_KEY = 'studytime-active-timer-v1';
+
+// Safely read any running timer saved with its real clock end timestamp.
+function loadActiveTimerState() {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_TIMER_STORAGE_KEY);
+    if (!raw) return { taskId: null, endTime: null };
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed.taskId === 'string' &&
+      typeof parsed.endTime === 'number'
+    ) {
+      return { taskId: parsed.taskId, endTime: parsed.endTime };
+    }
+  } catch {
+    // ignore
+  }
+  return { taskId: null, endTime: null };
+}
+
+function saveActiveTimerState(taskId, endTime) {
+  try {
+    if (taskId && endTime) {
+      window.localStorage.setItem(
+        ACTIVE_TIMER_STORAGE_KEY,
+        JSON.stringify({ taskId, endTime })
+      );
+    } else {
+      window.localStorage.removeItem(ACTIVE_TIMER_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+// Play a gentle two-tone chime when a countdown finishes (no audio files needed)
+function playFinishChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99]; // C5 -> E5 -> G5
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + i * 0.16 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.16 + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.16);
+      osc.stop(ctx.currentTime + i * 0.16 + 0.5);
+    });
+  } catch {
+    // ignore if browser blocks audio
+  }
+}
+
+// Show a system notification via Service Worker (preferred on Android) or Notification API
+async function showAppNotification(title, body, options = {}) {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+
+    const notifOptions = {
+      body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: options.tag || 'studytime-timer',
+      renotify: Boolean(options.renotify),
+      requireInteraction: Boolean(options.requireInteraction),
+      silent: Boolean(options.silent),
+    };
+
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, notifOptions);
+        return;
+      }
+    }
+    new Notification(title, notifOptions);
+  } catch {
+    // ignore
+  }
 }
 
 function createTaskId() {
@@ -1072,8 +1163,26 @@ export default function App() {
   const [tasks, setTasks] = useState(() => loadSavedTasks());
   const [selectedDate, setSelectedDate] = useState(() => getTodayKey());
   const [filter, setFilter] = useState('all');
-  const [activeTaskId, setActiveTaskId] = useState(null);
-  const [lastFocusedTaskId, setLastFocusedTaskId] = useState(null);
+  const [initialTimer] = useState(() => loadActiveTimerState());
+  const [activeTaskId, setActiveTaskId] = useState(initialTimer.taskId);
+  const [activeEndTime, setActiveEndTime] = useState(initialTimer.endTime);
+  const [lastFocusedTaskId, setLastFocusedTaskId] = useState(initialTimer.taskId);
+  const [notifPermission, setNotifPermission] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && 'Notification' in window
+        ? Notification.permission
+        : 'unsupported';
+    } catch {
+      return 'unsupported';
+    }
+  });
+  const [notifPromptDismissed, setNotifPromptDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem('studytime-notif-prompt-dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [reminderDismissed, setReminderDismissed] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
@@ -1089,38 +1198,91 @@ export default function App() {
     }
   }, [tasks]);
 
-  // 3. SIDE EFFECT #2: Countdown timer interval with CLEANUP.
-  // React runs the returned cleanup function (`clearInterval`) before stopping
-  // or restarting the effect — preventing duplicate timers or memory leaks.
+  // Persist the running timer's real-clock end timestamp
   useEffect(() => {
-    if (!activeTaskId) return undefined;
+    saveActiveTimerState(activeTaskId, activeEndTime);
+  }, [activeTaskId, activeEndTime]);
 
-    const intervalId = window.setInterval(() => {
+  // 3. SIDE EFFECT #2: Real-clock countdown (works even after leaving the app!)
+  // Instead of subtracting 1 blindly every second (which freezes in the background),
+  // we calculate remaining time directly from `activeEndTime - Date.now()`.
+  useEffect(() => {
+    if (!activeTaskId || !activeEndTime) return undefined;
+
+    function syncRemainingTime() {
+      const nextRemaining = Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000));
+
       setTasks((prevTasks) => {
-        let hitZeroTask = null;
+        const target = prevTasks.find((t) => t.id === activeTaskId);
+        if (!target || target.remainingSeconds === null) return prevTasks;
+        if (target.remainingSeconds === nextRemaining) return prevTasks;
 
-        const updated = prevTasks.map((task) => {
-          if (task.id !== activeTaskId || task.remainingSeconds === null) {
-            return task;
-          }
-          const nextRemaining = Math.max(0, task.remainingSeconds - 1);
-          if (nextRemaining === 0 && task.remainingSeconds > 0) {
-            hitZeroTask = task;
-          }
-          return { ...task, remainingSeconds: nextRemaining };
-        });
+        const updated = prevTasks.map((task) =>
+          task.id === activeTaskId
+            ? { ...task, remainingSeconds: nextRemaining }
+            : task
+        );
 
-        if (hitZeroTask) {
+        if (nextRemaining === 0) {
           setActiveTaskId(null);
-          setFinishedBannerText(hitZeroTask.text);
+          setActiveEndTime(null);
+          setFinishedBannerText(target.text);
+          playFinishChime();
+          showAppNotification(
+            'StudyTime — Finished!',
+            `Time is up for: "${target.text}". Great work!`,
+            { tag: 'studytime-finish', renotify: true, requireInteraction: true }
+          );
         }
 
         return updated;
       });
-    }, 1000);
+    }
 
-    return () => window.clearInterval(intervalId);
-  }, [activeTaskId]);
+    syncRemainingTime();
+    const intervalId = window.setInterval(syncRemainingTime, 1000);
+
+    // Immediately resync whenever the user returns to StudyTime from another app
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        syncRemainingTime();
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', syncRemainingTime);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', syncRemainingTime);
+    };
+  }, [activeTaskId, activeEndTime]);
+
+  async function handleEnableNotifications() {
+    try {
+      if (!('Notification' in window)) return;
+      const result = await Notification.requestPermission();
+      setNotifPermission(result);
+      if (result === 'granted') {
+        showAppNotification(
+          'StudyTime Alerts Ready',
+          'You will be notified when your focus countdown starts and finishes.',
+          { tag: 'studytime-ready' }
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  function handleDismissNotifPrompt() {
+    setNotifPromptDismissed(true);
+    try {
+      window.localStorage.setItem('studytime-notif-prompt-dismissed', '1');
+    } catch {
+      // ignore
+    }
+  }
 
   // 4. EVENT HANDLERS (immutable state updates)
 
@@ -1156,6 +1318,7 @@ export default function App() {
     if (willComplete) {
       if (activeTaskId === id) {
         setActiveTaskId(null);
+        setActiveEndTime(null);
       }
       if (lastFocusedTaskId === id) {
         setLastFocusedTaskId(null);
@@ -1173,6 +1336,7 @@ export default function App() {
   function handleEditTask(id, newText, newDurationSeconds) {
     if (activeTaskId === id && newDurationSeconds === null) {
       setActiveTaskId(null);
+      setActiveEndTime(null);
     }
     setTasks((prevTasks) =>
       prevTasks.map((task) => {
@@ -1194,7 +1358,7 @@ export default function App() {
   }
 
   function handleDeleteTask(id) {
-    if (activeTaskId === id) setActiveTaskId(null);
+    if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); }
     if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
     if (nextPromptTaskId === id) setNextPromptTaskId(null);
     setTasks((prevTasks) => prevTasks.filter((task) => task.id !== id));
@@ -1235,9 +1399,21 @@ export default function App() {
     if (!target || target.durationSeconds === null) return;
 
     if (activeTaskId === id) {
+      // Save exact remaining time at pause moment
+      const pausedRemaining = activeEndTime
+        ? Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000))
+        : target.remainingSeconds;
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === id ? { ...t, remainingSeconds: pausedRemaining } : t
+        )
+      );
       setActiveTaskId(null);
+      setActiveEndTime(null);
     } else {
       // If a finished timer is restarted, reset it first
+      const secondsToRun =
+        target.remainingSeconds === 0 ? target.durationSeconds : target.remainingSeconds;
       if (target.remainingSeconds === 0) {
         setTasks((prev) =>
           prev.map((t) =>
@@ -1245,13 +1421,20 @@ export default function App() {
           )
         );
       }
+      const nextEndTime = Date.now() + secondsToRun * 1000;
       setActiveTaskId(id);
+      setActiveEndTime(nextEndTime);
       setLastFocusedTaskId(id);
+      showAppNotification(
+        'StudyTime — Countdown Running',
+        `${target.text} · ${formatDuration(secondsToRun)} remaining`,
+        { tag: 'studytime-running', silent: true }
+      );
     }
   }
 
   function handleResetTimer(id) {
-    if (activeTaskId === id) setActiveTaskId(null);
+    if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); }
     setFinishedBannerText(null);
     setTasks((prevTasks) =>
       prevTasks.map((task) =>
@@ -1281,12 +1464,17 @@ export default function App() {
       prev.map((t) => (t.id === taskId ? { ...t, completed: true } : t))
     );
     setActiveTaskId(null);
+    setActiveEndTime(null);
     setLastFocusedTaskId(null);
     setFinishedBannerText(null);
 
     if (nextTask) {
       if (nextTask.durationSeconds !== null) {
-        // Automatically start the next task's countdown!
+        // Automatically start the next task's countdown using real clock time!
+        const nextSeconds =
+          nextTask.remainingSeconds === 0
+            ? nextTask.durationSeconds
+            : nextTask.remainingSeconds;
         if (nextTask.remainingSeconds === 0) {
           setTasks((prev) =>
             prev.map((t) =>
@@ -1297,8 +1485,14 @@ export default function App() {
           );
         }
         setActiveTaskId(nextTask.id);
+        setActiveEndTime(Date.now() + nextSeconds * 1000);
         setLastFocusedTaskId(nextTask.id);
         setNextPromptTaskId(null);
+        showAppNotification(
+          'StudyTime — Next Task Started',
+          `${nextTask.text} · ${formatDuration(nextSeconds)} remaining`,
+          { tag: 'studytime-running', silent: true }
+        );
       } else {
         // Next task has no timer yet — invite the user to set one or just start it
         setNextPromptTaskId(nextTask.id);
@@ -1403,8 +1597,20 @@ export default function App() {
             </div>
           </div>
 
-          {/* Quick prev / today / next day buttons */}
-          <div className="flex items-center gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200/70">
+          {/* Quick alerts toggle + prev / today / next day buttons */}
+          <div className="flex items-center gap-2">
+            {notifPermission === 'default' && (
+              <button
+                type="button"
+                onClick={handleEnableNotifications}
+                title="Enable countdown notifications"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-2.5 py-2 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200/80 transition hover:bg-indigo-100"
+              >
+                <BellRing className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Alerts</span>
+              </button>
+            )}
+            <div className="flex items-center gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200/70">
             <button
               type="button"
               onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
@@ -1432,6 +1638,7 @@ export default function App() {
             >
               <ChevronRight className="h-4 w-4" />
             </button>
+            </div>
           </div>
         </header>
 
@@ -1531,6 +1738,7 @@ export default function App() {
                       onClick={() => {
                         handleSetTimer(nextPromptTask.id, 1800);
                         setActiveTaskId(nextPromptTask.id);
+                        setActiveEndTime(Date.now() + 1800 * 1000);
                         setLastFocusedTaskId(nextPromptTask.id);
                         setNextPromptTaskId(null);
                       }}
@@ -1543,6 +1751,7 @@ export default function App() {
                       onClick={() => {
                         handleSetTimer(nextPromptTask.id, 7200);
                         setActiveTaskId(nextPromptTask.id);
+                        setActiveEndTime(Date.now() + 7200 * 1000);
                         setLastFocusedTaskId(nextPromptTask.id);
                         setNextPromptTaskId(null);
                       }}
@@ -1642,6 +1851,47 @@ export default function App() {
 
       {/* Opening splash screen shown when the app starts */}
       {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
+
+      {/* One-time notification permission prompt right after the splash screen */}
+      {!showSplash && notifPermission === 'default' && !notifPromptDismissed && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Enable StudyTime notifications"
+        >
+          <div className="w-full max-w-xs rounded-3xl bg-white p-6 text-center shadow-2xl ring-1 ring-slate-200/80">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+              <BellRing className="h-6 w-6" />
+            </div>
+            <h2 className="text-base font-bold text-slate-900">
+              Enable StudyTime Alerts?
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+              Get notified when your focus countdown starts, moves to the next task, or finishes.
+            </p>
+            <div className="mt-5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await handleEnableNotifications();
+                  handleDismissNotifPrompt();
+                }}
+                className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+              >
+                Allow Notifications
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissNotifPrompt}
+                className="w-full rounded-xl px-4 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+              >
+                Maybe later
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Calendar modal toggled from the upper-left button */}
       {isCalendarOpen && (
