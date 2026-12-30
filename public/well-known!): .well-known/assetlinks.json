@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.uokcom.studytime",
+        "sha256_cert_fingerprints": ["B6:4B:25:B1:42:BC:A2:3A:83:BC:23:84:27:68:8B:54:ED:7F:3F:1C:BE:72:0D:04:9F:C5:17:43:E5:A4:BE:FA"]
+      }
+    }]
