@@ -1,0 +1,211 @@
+name: Build StudyTime Native Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'vite.config.js'
+      - 'capacitor.config.json'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies & Capacitor 6
+        run: |
+          npm install
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6
+
+      - name: Build React web app
+        run: npm run build
+
+      - name: Generate Android project with Capacitor
+        run: |
+          rm -rf android
+          npx cap add android
+          npx cap sync android
+
+      - name: Copy StudyTime launcher icon & create notification icon
+        run: |
+          python3 - << 'PY'
+          import os
+          from PIL import Image, ImageDraw
+
+          src = "public/icon-512.png"
+          res_dir = "android/app/src/main/res"
+
+          if os.path.exists(src):
+              img = Image.open(src).convert("RGBA")
+              sizes = {
+                  "mipmap-mdpi": 48,
+                  "mipmap-hdpi": 72,
+                  "mipmap-xhdpi": 96,
+                  "mipmap-xxhdpi": 144,
+                  "mipmap-xxxhdpi": 192,
+              }
+              for folder, px in sizes.items():
+                  out_dir = os.path.join(res_dir, folder)
+                  os.makedirs(out_dir, exist_ok=True)
+                  resized = img.resize((px, px), Image.LANCZOS)
+                  resized.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
+                  resized.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
+
+          drawable_dir = os.path.join(res_dir, "drawable")
+          os.makedirs(drawable_dir, exist_ok=True)
+          size = 96
+          badge = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+          draw = ImageDraw.Draw(badge)
+          draw.rounded_rectangle([38, 8, 58, 18], radius=4, fill=(255, 255, 255, 255))
+          draw.ellipse([16, 20, 80, 84], outline=(255, 255, 255, 255), width=8)
+          draw.line([(36, 52), (46, 62), (62, 42)], fill=(255, 255, 255, 255), width=7, joint="curve")
+          badge.save(os.path.join(drawable_dir, "ic_stat_timer.png"), "PNG")
+          print("Icons generated successfully")
+          PY
+
+      - name: Add native live-ticking countdown plugin & permissions
+        run: |
+          mkdir -p android/app/src/main/java/com/uokcom/studytime
+
+          cat << 'JAVA' > android/app/src/main/java/com/uokcom/studytime/CountdownNotificationPlugin.java
+          package com.uokcom.studytime;
+
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+          import androidx.core.app.NotificationCompat;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          @CapacitorPlugin(name = "CountdownNotification")
+          public class CountdownNotificationPlugin extends Plugin {
+              private static final String CHANNEL_ID = "studytime_live_timer";
+              private static final int NOTIFICATION_ID = 202601;
+
+              private void ensureChannel(Context ctx) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+                          NotificationChannel channel = new NotificationChannel(
+                              CHANNEL_ID,
+                              "Active Countdown Timer",
+                              NotificationManager.IMPORTANCE_LOW
+                          );
+                          channel.setDescription("Shows your live StudyTime countdown in the notification bar.");
+                          channel.setShowBadge(false);
+                          nm.createNotificationChannel(channel);
+                      }
+                  }
+              }
+
+              @PluginMethod
+              public void start(PluginCall call) {
+                  Context ctx = getContext();
+                  ensureChannel(ctx);
+
+                  String title = call.getString("title", "StudyTime");
+                  String body = call.getString("body", "Focusing...");
+                  Long endTime = call.getLong("endTime", System.currentTimeMillis());
+
+                  Intent openIntent = new Intent(ctx, MainActivity.class);
+                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                  PendingIntent pendingIntent = PendingIntent.getActivity(
+                      ctx, 0, openIntent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
+
+                  NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ID)
+                      .setSmallIcon(R.drawable.ic_stat_timer)
+                      .setContentTitle(title)
+                      .setContentText(body)
+                      .setWhen(endTime)
+                      .setShowWhen(true)
+                      .setUsesChronometer(true)
+                      .setChronometerCountDown(true)
+                      .setOngoing(true)
+                      .setOnlyAlertOnce(true)
+                      .setContentIntent(pendingIntent)
+                      .setPriority(NotificationCompat.PRIORITY_LOW)
+                      .setCategory(NotificationCompat.CATEGORY_PROGRESS);
+
+                  NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (nm != null) {
+                      nm.notify(NOTIFICATION_ID, builder.build());
+                  }
+                  call.resolve();
+              }
+
+              @PluginMethod
+              public void stop(PluginCall call) {
+                  NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (nm != null) {
+                      nm.cancel(NOTIFICATION_ID);
+                  }
+                  call.resolve();
+              }
+          }
+          JAVA
+
+          cat << 'JAVA' > android/app/src/main/java/com/uokcom/studytime/MainActivity.java
+          package com.uokcom.studytime;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(CountdownNotificationPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          JAVA
+
+          python3 - << 'PY'
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          m = open(manifest_path, "r", encoding="utf-8").read()
+          perms = [
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+              '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+              '<uses-permission android:name="android.permission.VIBRATE" />',
+          ]
+          missing = [p for p in perms if p not in m]
+          if missing:
+              m = m.replace("<application", "\n    ".join(missing) + "\n\n    <application", 1)
+              open(manifest_path, "w", encoding="utf-8").write(m)
+          print("Permissions ensured in AndroidManifest.xml")
+          PY
+
+      - name: Build Android APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Upload StudyTime APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudyTime-v2-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
