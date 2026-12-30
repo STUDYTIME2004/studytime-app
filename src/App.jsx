@@ -265,6 +265,12 @@ async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining) {
   const native = getNativePlugins();
   if (native) {
     try {
+      if (native.LocalNotifications) {
+        const perm = await native.LocalNotifications.checkPermissions();
+        if (!perm || perm.display !== 'granted') {
+          await native.LocalNotifications.requestPermissions();
+        }
+      }
       if (native.CountdownNotification) {
         await native.CountdownNotification.start({
           title: 'StudyTime',
@@ -1371,6 +1377,9 @@ export default function App() {
   const [activeEndTime, setActiveEndTime] = useState(initialTimer.endTime);
   const [lastFocusedTaskId, setLastFocusedTaskId] = useState(initialTimer.taskId);
   const [notifPermission, setNotifPermission] = useState(() => {
+    // Inside native Capacitor Android WebView, `window.Notification` may not exist —
+    // default to 'default' so our welcome prompt ALWAYS asks via LocalNotifications!
+    if (getNativePlugins()) return 'default';
     try {
       return typeof window !== 'undefined' && 'Notification' in window
         ? Notification.permission
@@ -1379,6 +1388,23 @@ export default function App() {
       return 'unsupported';
     }
   });
+
+  // On native Android, check the REAL system notification permission on startup
+  useEffect(() => {
+    const native = getNativePlugins();
+    if (!native || !native.LocalNotifications) return;
+    native.LocalNotifications.checkPermissions()
+      .then((status) => {
+        if (status && status.display === 'granted') {
+          setNotifPermission('granted');
+        } else if (status && status.display === 'denied') {
+          setNotifPermission('denied');
+        } else {
+          setNotifPermission('default');
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [notifPromptDismissed, setNotifPromptDismissed] = useState(() => {
     try {
       return window.localStorage.getItem('studytime-notif-prompt-dismissed') === '1';
