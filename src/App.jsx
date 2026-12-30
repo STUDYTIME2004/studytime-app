@@ -322,8 +322,9 @@ async function stopLiveTimerAlert() {
       // ignore
     }
   }
-  stopLiveTimerAlert();
+    clearTimerNotifications();
 }
+ 
 
 function createTaskId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
