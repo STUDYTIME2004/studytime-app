@@ -1,0 +1,8 @@
+{
+  "appId": "com.uokcom.studytime",
+  "appName": "StudyTime",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#1E1B4B"
+  }
+}
