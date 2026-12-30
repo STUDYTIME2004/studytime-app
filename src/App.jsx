@@ -225,6 +225,23 @@ async function showAppNotification(title, body, options = {}) {
   }
 }
 
+// Close active timer notifications (when a task is paused, completed, reset, or deleted)
+async function clearTimerNotifications(tags = ['studytime-running', 'studytime-finish']) {
+  try {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg || typeof reg.getNotifications !== 'function') return;
+    const active = await reg.getNotifications();
+    active.forEach((notification) => {
+      if (!tags.length || tags.includes(notification.tag)) {
+        notification.close();
+      }
+    });
+  } catch {
+    // ignore
+  }
+}
+
 function createTaskId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -396,19 +413,33 @@ function SplashScreen({ onFinish }) {
 // Shows a monthly calendar so the user can jump to any day and set goals.
 // =============================================================================
 
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, todayKey }) {
   const initialDate = parseDateKey(selectedDate);
+  const currentRealYear = new Date().getFullYear();
   const [viewYear, setViewYear] = useState(initialDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
+  // 'days' | 'month' | 'year' — tapping month or year opens a scrollable picker
+  const [pickerMode, setPickerMode] = useState('days');
+  const activeItemRef = useRef(null);
 
-  const monthLabel = new Date(viewYear, viewMonth, 1).toLocaleDateString(undefined, {
-    month: 'long',
-    year: 'numeric',
-  });
-
+  const yearOptions = Array.from({ length: 36 }, (_, idx) => currentRealYear - 10 + idx);
+  const monthName = MONTH_NAMES[viewMonth];
   const cells = buildCalendarCells(viewYear, viewMonth);
 
+  // Auto-scroll the highlighted month or year into view when opening the picker
+  useEffect(() => {
+    if (pickerMode !== 'days' && activeItemRef.current) {
+      activeItemRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, [pickerMode]);
+
   function goToPrevMonth() {
+    setPickerMode('days');
     if (viewMonth === 0) {
       setViewYear((y) => y - 1);
       setViewMonth(11);
@@ -418,6 +449,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
   }
 
   function goToNextMonth() {
+    setPickerMode('days');
     if (viewMonth === 11) {
       setViewYear((y) => y + 1);
       setViewMonth(0);
@@ -443,10 +475,44 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
         className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-slate-200/80"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">{monthLabel}</h2>
-            <p className="text-xs text-slate-500">Pick a date to view or add daily goals</p>
+            {/* Tappable Month & Year buttons */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPickerMode((m) => (m === 'month' ? 'days' : 'month'))}
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold transition ${
+                  pickerMode === 'month'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-900 hover:bg-indigo-50 hover:text-indigo-700'
+                }`}
+                aria-label="Choose month"
+              >
+                <span>{monthName}</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPickerMode((m) => (m === 'year' ? 'days' : 'year'))}
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold transition ${
+                  pickerMode === 'year'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-900 hover:bg-indigo-50 hover:text-indigo-700'
+                }`}
+                aria-label="Choose year"
+              >
+                <span>{viewYear}</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+              </button>
+            </div>
+            <p className="mt-0.5 px-2 text-xs text-slate-500">
+              {pickerMode === 'month'
+                ? 'Scroll to pick a month'
+                : pickerMode === 'year'
+                  ? 'Scroll to pick a year'
+                  : 'Tap month or year to jump quickly'}
+            </p>
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -476,61 +542,121 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
           </div>
         </div>
 
-        {/* Weekday labels */}
-        <div className="mb-2 grid grid-cols-7 text-center text-[11px] font-medium text-slate-400">
-          {WEEKDAYS.map((dayName) => (
-            <div key={dayName} className="py-1">
-              {dayName}
-            </div>
-          ))}
-        </div>
-
-        {/* Day grid rendered with .map() */}
-        <div className="grid grid-cols-7 gap-1">
-          {cells.map((dateKey, idx) => {
-            if (!dateKey) {
-              return <div key={`empty-${idx}`} className="h-10" />;
-            }
-            const dayNum = Number(dateKey.split('-')[2]);
-            const isSelected = dateKey === selectedDate;
-            const isToday = dateKey === todayKey;
-            const summary = tasksByDate[dateKey];
-            const hasIncomplete = summary && summary.incomplete > 0;
-            const allDone = summary && summary.total > 0 && summary.incomplete === 0;
-            const isPastIncomplete = dateKey < todayKey && hasIncomplete;
-
-            return (
-              <button
-                key={dateKey}
-                type="button"
-                onClick={() => handleSelectDay(dateKey)}
-                className={`relative flex h-10 flex-col items-center justify-center rounded-xl text-sm font-medium transition ${
-                  isSelected
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : isToday
-                      ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100'
-                      : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <span>{dayNum}</span>
-                {/* Status dot: amber for unfinished tasks, emerald when all done */}
-                {(hasIncomplete || allDone) && (
-                  <span
-                    className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
-                      isSelected
-                        ? 'bg-white'
-                        : isPastIncomplete
-                          ? 'bg-amber-500'
-                          : hasIncomplete
-                            ? 'bg-indigo-400'
-                            : 'bg-emerald-500'
+        {pickerMode === 'month' && (
+          <div className="max-h-64 overflow-y-auto rounded-2xl bg-slate-50 p-2">
+            <div className="grid grid-cols-1 gap-1">
+              {MONTH_NAMES.map((name, idx) => {
+                const isCurrent = idx === viewMonth;
+                return (
+                  <button
+                    key={name}
+                    ref={isCurrent ? activeItemRef : null}
+                    type="button"
+                    onClick={() => {
+                      setViewMonth(idx);
+                      setPickerMode('days');
+                    }}
+                    className={`rounded-xl px-4 py-2.5 text-center text-sm font-medium transition ${
+                      isCurrent
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-700 hover:bg-white hover:text-indigo-700'
                     }`}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {pickerMode === 'year' && (
+          <div className="max-h-64 overflow-y-auto rounded-2xl bg-slate-50 p-2">
+            <div className="grid grid-cols-1 gap-1">
+              {yearOptions.map((year) => {
+                const isCurrent = year === viewYear;
+                return (
+                  <button
+                    key={year}
+                    ref={isCurrent ? activeItemRef : null}
+                    type="button"
+                    onClick={() => {
+                      setViewYear(year);
+                      setPickerMode('days');
+                    }}
+                    className={`rounded-xl px-4 py-2.5 text-center text-sm font-medium transition ${
+                      isCurrent
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-700 hover:bg-white hover:text-indigo-700'
+                    }`}
+                  >
+                    {year}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {pickerMode === 'days' && (
+          <>
+            {/* Weekday labels */}
+            <div className="mb-2 grid grid-cols-7 text-center text-[11px] font-medium text-slate-400">
+              {WEEKDAYS.map((dayName) => (
+                <div key={dayName} className="py-1">
+                  {dayName}
+                </div>
+              ))}
+            </div>
+
+            {/* Day grid rendered with .map() */}
+            <div className="grid grid-cols-7 gap-1">
+              {cells.map((dateKey, idx) => {
+                if (!dateKey) {
+                  return <div key={`empty-${idx}`} className="h-10" />;
+                }
+                const dayNum = Number(dateKey.split('-')[2]);
+                const isSelected = dateKey === selectedDate;
+                const isToday = dateKey === todayKey;
+                const summary = tasksByDate[dateKey];
+                const hasIncomplete = summary && summary.incomplete > 0;
+                const allDone = summary && summary.total > 0 && summary.incomplete === 0;
+                const isPastIncomplete = dateKey < todayKey && hasIncomplete;
+
+                return (
+                  <button
+                    key={dateKey}
+                    type="button"
+                    onClick={() => handleSelectDay(dateKey)}
+                    className={`relative flex h-10 flex-col items-center justify-center rounded-xl text-sm font-medium transition ${
+                      isSelected
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : isToday
+                          ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100'
+                          : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{dayNum}</span>
+                    {/* Status dot: amber for unfinished tasks, emerald when all done */}
+                    {(hasIncomplete || allDone) && (
+                      <span
+                        className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
+                          isSelected
+                            ? 'bg-white'
+                            : isPastIncomplete
+                              ? 'bg-amber-500'
+                              : hasIncomplete
+                                ? 'bg-indigo-400'
+                                : 'bg-emerald-500'
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
 
         {/* Legend & Today shortcut */}
         <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
@@ -1319,6 +1445,7 @@ export default function App() {
       if (activeTaskId === id) {
         setActiveTaskId(null);
         setActiveEndTime(null);
+        clearTimerNotifications();
       }
       if (lastFocusedTaskId === id) {
         setLastFocusedTaskId(null);
@@ -1348,6 +1475,7 @@ export default function App() {
       if (newDurationSeconds === null) {
         setActiveTaskId(null);
         setActiveEndTime(null);
+        clearTimerNotifications();
       } else if (durationChanged) {
         setActiveEndTime(Date.now() + newDurationSeconds * 1000);
         setFinishedBannerText(null);
@@ -1379,7 +1507,13 @@ export default function App() {
   }
 
   function handleDeleteTask(id) {
-    if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); }
+    if (activeTaskId === id) {
+      setActiveTaskId(null);
+      setActiveEndTime(null);
+      clearTimerNotifications();
+    } else if (lastFocusedTaskId === id) {
+      clearTimerNotifications();
+    }
     if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
     if (nextPromptTaskId === id) setNextPromptTaskId(null);
     setTasks((prevTasks) => prevTasks.filter((task) => task.id !== id));
@@ -1431,6 +1565,7 @@ export default function App() {
       );
       setActiveTaskId(null);
       setActiveEndTime(null);
+      clearTimerNotifications(['studytime-running']);
     } else {
       // If a finished timer is restarted, reset it first
       const secondsToRun =
@@ -1455,7 +1590,11 @@ export default function App() {
   }
 
   function handleResetTimer(id) {
-    if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); }
+    if (activeTaskId === id) {
+      setActiveTaskId(null);
+      setActiveEndTime(null);
+      clearTimerNotifications();
+    }
     setFinishedBannerText(null);
     setTasks((prevTasks) =>
       prevTasks.map((task) =>
