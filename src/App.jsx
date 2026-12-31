@@ -1,296 +1,1337 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState, useEffect, useRef } from 'react';
 import {
-  unlockAlarmAudio,
-  playAlarmChime,
-  saveTimerEnd,
-  clearTimerEnd,
-  checkMissedTimer,
-} from "./utils/iosAlarm";
+  Plus,
+  Check,
+  Pencil,
+  Trash2,
+  X,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ChevronDown,
+  Play,
+  Pause,
+  RotateCcw,
+  Timer,
+  Bell,
+  BellRing,
+  ArrowRight,
+  ClipboardList,
+  ListPlus,
+} from 'lucide-react';
 
-const ALARM_KEY = "studytime_target_end_ms";
-const DEFAULT_SECONDS = 25 * 60;
+const STORAGE_KEY = 'react-lesson-todos-v2';
+const ACTIVE_TIMER_STORAGE_KEY = 'studytime-active-timer-v1';
 
-function formatTime(totalSeconds) {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const mins = String(Math.floor(safe / 60)).padStart(2, "0");
-  const secs = String(safe % 60).padStart(2, "0");
-  return `${mins}:${secs}`;
+const FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'active', label: 'Active' },
+  { id: 'completed', label: 'Completed' },
+];
+
+const TIMER_PRESETS_MINUTES = [
+  { label: '15m', minutes: 15 },
+  { label: '30m', minutes: 30 },
+  { label: '1h', minutes: 60 },
+  { label: '2h', minutes: 120 },
+];
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function toDateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
-export default function App() {
-  const [durationSeconds, setDurationSeconds] = useState(DEFAULT_SECONDS);
-  const [secondsLeft, setSecondsLeft] = useState(DEFAULT_SECONDS);
-  const [isRunning, setIsRunning] = useState(false);
-  const [isFinished, setIsFinished] = useState(false);
-  const [notifPermission, setNotifPermission] = useState(
-    typeof Notification !== "undefined" ? Notification.permission : "default"
-  );
+function getTodayKey() {
+  return toDateKey(new Date());
+}
 
-  const endMsRef = useRef(null);
+function shiftDateKey(dateKey, deltaDays) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return toDateKey(new Date(y, m - 1, d + deltaDays));
+}
 
-  const triggerFinishedAlert = (bodyText = "Your StudyTime session is complete.") => {
-    setIsRunning(false);
-    setSecondsLeft(0);
-    setIsFinished(true);
-    endMsRef.current = null;
-    clearTimerEnd();
-    playAlarmChime();
+function parseDateKey(dateKey) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
 
-    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-      try {
-        new Notification("StudyTime — Time's up", { body: bodyText });
-      } catch (_) {}
+function formatDateHeading(dateKey) {
+  const today = getTodayKey();
+  if (dateKey === today) return 'Today';
+  if (dateKey === shiftDateKey(today, -1)) return 'Yesterday';
+  if (dateKey === shiftDateKey(today, 1)) return 'Tomorrow';
+  return parseDateKey(dateKey).toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function formatShortDate(dateKey) {
+  if (dateKey === getTodayKey()) return 'Today';
+  return parseDateKey(dateKey).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function formatDuration(totalSeconds) {
+  const safe = Math.max(0, Math.floor(totalSeconds || 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function splitSecondsToInputs(totalSeconds) {
+  if (!totalSeconds || totalSeconds <= 0) return { hours: '', minutes: '' };
+  const totalMinutes = Math.round(totalSeconds / 60);
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return { hours: h > 0 ? String(h) : '', minutes: m > 0 ? String(m) : '' };
+}
+
+function inputsToSeconds(hoursStr, minutesStr) {
+  const h = Math.max(0, parseInt(hoursStr, 10) || 0);
+  const m = Math.max(0, parseInt(minutesStr, 10) || 0);
+  const total = h * 3600 + m * 60;
+  return total > 0 ? total : null;
+}
+
+function buildCalendarCells(year, month) {
+  const firstDay = new Date(year, month, 1);
+  const startingWeekday = firstDay.getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells = Array.from({ length: startingWeekday }, () => null);
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cells.push(toDateKey(new Date(year, month, day)));
+  }
+  return cells;
+}
+
+function loadActiveTimerState() {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_TIMER_STORAGE_KEY);
+    if (!raw) return { taskId: null, endTime: null };
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.taskId === 'string' && typeof parsed.endTime === 'number') {
+      return { taskId: parsed.taskId, endTime: parsed.endTime };
     }
-  };
+  } catch {}
+  return { taskId: null, endTime: null };
+}
 
-  useEffect(() => {
-    const savedRaw = localStorage.getItem(ALARM_KEY);
-    if (savedRaw) {
-      const savedEnd = Number(savedRaw);
-      if (Number.isFinite(savedEnd)) {
-        if (Date.now() >= savedEnd) {
-          triggerFinishedAlert("Your StudyTime session finished while your device was away.");
-        } else {
-          endMsRef.current = savedEnd;
-          setSecondsLeft(Math.ceil((savedEnd - Date.now()) / 1000));
-          setIsRunning(true);
-        }
-      }
+function saveActiveTimerState(taskId, endTime) {
+  try {
+    if (taskId && endTime) {
+      window.localStorage.setItem(ACTIVE_TIMER_STORAGE_KEY, JSON.stringify({ taskId, endTime }));
+    } else {
+      window.localStorage.removeItem(ACTIVE_TIMER_STORAGE_KEY);
     }
+  } catch {}
+}
 
-    const onVisibilityChange = () => {
-      if (document.visibilityState !== "visible") return;
+function playFinishChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.35, ctx.currentTime + i * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.14);
+      osc.stop(ctx.currentTime + i * 0.14 + 0.5);
+    });
+  } catch {}
+}
 
-      checkMissedTimer(() => {
-        triggerFinishedAlert("Your StudyTime session finished while your device was locked.");
-      });
-
-      if (endMsRef.current) {
-        const remainingMs = endMsRef.current - Date.now();
-        if (remainingMs <= 0) {
-          triggerFinishedAlert("Your StudyTime session finished while your device was locked.");
-        } else {
-          setSecondsLeft(Math.ceil(remainingMs / 1000));
-        }
-      }
+async function showAppNotification(title, body, options = {}) {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    const notifOptions = {
+      body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: options.tag || 'studytime-timer',
+      renotify: Boolean(options.renotify),
+      requireInteraction: Boolean(options.requireInteraction),
+      silent: Boolean(options.silent),
     };
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, notifOptions);
+        return;
+      }
+    }
+    new Notification(title, notifOptions);
+  } catch {}
+}
 
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, []);
+async function clearTimerNotifications(tags = ['studytime-running', 'studytime-finish']) {
+  try {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg || typeof reg.getNotifications !== 'function') return;
+    const active = await reg.getNotifications();
+    active.forEach((n) => {
+      if (!tags.length || tags.includes(n.tag)) n.close();
+    });
+  } catch {}
+}
+
+function getNativePlugins() {
+  if (typeof window === 'undefined' || !window.Capacitor) return null;
+  if (typeof window.Capacitor.isNativePlatform === 'function' && !window.Capacitor.isNativePlatform()) {
+    return null;
+  }
+  return window.Capacitor.Plugins || null;
+}
+
+async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining) {
+  const native = getNativePlugins();
+  if (native) {
+    try {
+      if (native.CountdownNotification) {
+        await native.CountdownNotification.start({
+          title: 'StudyTime',
+          body: taskText,
+          endTime: endTimeMs,
+        });
+      }
+      return;
+    } catch {}
+  }
+
+  showAppNotification(
+    'StudyTime — Countdown Running',
+    `${taskText} · ${formatDuration(secondsRemaining)} remaining`,
+    { tag: 'studytime-running', silent: true }
+  );
+}
+
+async function stopLiveTimerAlert() {
+  const native = getNativePlugins();
+  if (native && native.CountdownNotification) {
+    try {
+      await native.CountdownNotification.stop();
+    } catch {}
+  }
+  clearTimerNotifications();
+}
+
+async function stopFinishAlarm() {
+  const native = getNativePlugins();
+  if (native && native.CountdownNotification && native.CountdownNotification.stopAlarm) {
+    try {
+      await native.CountdownNotification.stopAlarm();
+    } catch {}
+  }
+  clearTimerNotifications(['studytime-finish']);
+}
+
+function createTaskId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `task-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function createSampleTasks() {
+  const today = getTodayKey();
+  const yesterday = shiftDateKey(today, -1);
+  return [
+    { id: 'starter-1', text: 'Deep focus session (try starting the 2hr countdown)', completed: false, date: today, durationSeconds: 7200, remainingSeconds: 7200 },
+    { id: 'starter-2', text: 'Practice React props and useEffect cleanup', completed: false, date: today, durationSeconds: 1800, remainingSeconds: 1800 },
+    { id: 'starter-3', text: 'Quick untimed task (timers are optional)', completed: false, date: today, durationSeconds: null, remainingSeconds: null },
+    { id: 'starter-prev-1', text: 'Review yesterday’s unfinished study goal', completed: false, date: yesterday, durationSeconds: 1500, remainingSeconds: 1500 },
+  ];
+}
+
+function normalizeTask(task, fallbackDate) {
+  const duration = typeof task.durationSeconds === 'number' && task.durationSeconds > 0 ? task.durationSeconds : null;
+  const remaining = duration === null
+    ? null
+    : typeof task.remainingSeconds === 'number'
+      ? Math.max(0, Math.min(duration, task.remainingSeconds))
+      : duration;
+  return {
+    id: task.id || createTaskId(),
+    text: String(task.text || ''),
+    completed: Boolean(task.completed),
+    date: typeof task.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(task.date) ? task.date : fallbackDate,
+    durationSeconds: duration,
+    remainingSeconds: remaining,
+  };
+}
+
+function loadSavedTasks() {
+  const today = getTodayKey();
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const legacy = window.localStorage.getItem('react-lesson-todos-v1');
+      if (legacy) {
+        const parsedLegacy = JSON.parse(legacy);
+        if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
+          return parsedLegacy.map((t) => normalizeTask(t, today));
+        }
+      }
+      return createSampleTasks();
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map((t) => normalizeTask(t, today)) : createSampleTasks();
+  } catch {
+    return createSampleTasks();
+  }
+}
+
+function SplashScreen({ onFinish }) {
+  const [fadingOut, setFadingOut] = useState(false);
 
   useEffect(() => {
-    if (!isRunning) return;
+    const fadeTimer = window.setTimeout(() => setFadingOut(true), 6500);
+    const doneTimer = window.setTimeout(() => onFinish(), 7000);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, [onFinish]);
 
-    const intervalId = window.setInterval(() => {
-      const target = endMsRef.current;
-      if (!target) return;
-
-      const remainingMs = target - Date.now();
-      if (remainingMs <= 0) {
-        window.clearInterval(intervalId);
-        triggerFinishedAlert();
-      } else {
-        setSecondsLeft(Math.ceil(remainingMs / 1000));
-      }
-    }, 250);
-
-    return () => window.clearInterval(intervalId);
-  }, [isRunning]);
-
-  const handleStartOrPause = () => {
-    unlockAlarmAudio();
-
-    if (isRunning) {
-      const remainingMs = Math.max(0, (endMsRef.current || Date.now()) - Date.now());
-      endMsRef.current = null;
-      clearTimerEnd();
-      setIsRunning(false);
-      setSecondsLeft(Math.ceil(remainingMs / 1000));
-      return;
-    }
-
-    const remainingSeconds = secondsLeft > 0 ? secondsLeft : durationSeconds;
-    const durationMs = remainingSeconds * 1000;
-    const targetEnd = Date.now() + durationMs;
-
-    endMsRef.current = targetEnd;
-    saveTimerEnd(durationMs);
-    setIsFinished(false);
-    setSecondsLeft(remainingSeconds);
-    setIsRunning(true);
-  };
-
-  const handleReset = () => {
-    unlockAlarmAudio();
-    endMsRef.current = null;
-    clearTimerEnd();
-    setIsRunning(false);
-    setIsFinished(false);
-    setSecondsLeft(durationSeconds);
-  };
-
-  const handlePreset = (mins) => {
-    unlockAlarmAudio();
-    const secs = mins * 60;
-    endMsRef.current = null;
-    clearTimerEnd();
-    setIsRunning(false);
-    setIsFinished(false);
-    setDurationSeconds(secs);
-    setSecondsLeft(secs);
-  };
-
-  const handleRequestNotifications = async () => {
-    unlockAlarmAudio();
-    if (typeof Notification === "undefined") return;
-    const result = await Notification.requestPermission();
-    setNotifPermission(result);
-  };
+  function handleSkip() {
+    setFadingOut(true);
+    window.setTimeout(() => onFinish(), 250);
+  }
 
   return (
     <div
-      style={{
-        minHeight: "100vh",
-        background: "#0f172a",
-        color: "#f8fafc",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 20,
-        fontFamily: "system-ui, -apple-system, sans-serif",
-      }}
+      onClick={handleSkip}
+      className={`fixed inset-0 z-50 flex cursor-pointer select-none flex-col items-center justify-center bg-gradient-to-br from-indigo-700 via-indigo-600 to-slate-900 px-6 text-center text-white transition-opacity duration-500 ${
+        fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
+      }`}
+      role="status"
+      aria-live="polite"
     >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 420,
-          background: "#1e293b",
-          border: "1px solid #334155",
-          borderRadius: 22,
-          padding: 24,
-          textAlign: "center",
-        }}
+      <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl bg-white/15 shadow-2xl ring-1 ring-white/25 backdrop-blur">
+        <Timer className="h-10 w-10 text-white" />
+      </div>
+      <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">StudyTime</h1>
+      <p className="mt-3 max-w-sm rounded-full bg-white/15 px-5 py-2 text-sm font-semibold tracking-wide text-indigo-50 ring-1 ring-white/25 sm:text-base">
+        Study Time Gift For UOKCOM
+      </p>
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); handleSkip(); }}
+        className="mt-8 rounded-full bg-white px-5 py-2 text-xs font-semibold text-indigo-700 shadow-lg transition hover:bg-indigo-50"
       >
-        <h1 style={{ margin: 0, fontSize: 24 }}>StudyTime</h1>
-        <p style={{ margin: "6px 0 18px", color: "#94a3b8", fontSize: 14 }}>
-          UOKCOM Study Timer &amp; Goals
-        </p>
+        Open App
+      </button>
+      <p className="mt-3 text-[11px] text-indigo-200/80">Tap anywhere to continue</p>
+    </div>
+  );
+}
 
-        {isFinished && (
-          <div
-            style={{
-              background: "#4f46e5",
-              color: "#ffffff",
-              padding: 14,
-              borderRadius: 14,
-              marginBottom: 16,
-              fontWeight: 700,
-            }}
-          >
-            Time&apos;s up! Session finished.
+function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, todayKey }) {
+  const initialDate = parseDateKey(selectedDate);
+  const currentRealYear = new Date().getFullYear();
+  const [viewYear, setViewYear] = useState(initialDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
+  const [pickerMode, setPickerMode] = useState('days');
+  const activeItemRef = useRef(null);
+  const yearOptions = Array.from({ length: 36 }, (_, idx) => currentRealYear - 10 + idx);
+  const cells = buildCalendarCells(viewYear, viewMonth);
+
+  useEffect(() => {
+    if (pickerMode !== 'days' && activeItemRef.current) {
+      activeItemRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }, [pickerMode]);
+
+  function handleSelectDay(dateKey) {
+    onSelectDate(dateKey);
+    onClose();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex select-none items-start justify-center bg-slate-900/25 p-4 pt-16 backdrop-blur-[2px] sm:pt-20" onClick={onClose}>
+      <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-slate-200/80" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={handleReset}
-              style={{
-                display: "block",
-                width: "100%",
-                marginTop: 10,
-                padding: "8px 12px",
-                borderRadius: 10,
-                border: 0,
-                background: "#0f172a",
-                color: "#fff",
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
+              onClick={() => setPickerMode((m) => (m === 'month' ? 'days' : 'month'))}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold ${pickerMode === 'month' ? 'bg-indigo-600 text-white' : 'text-slate-900 hover:bg-indigo-50'}`}
             >
-              Dismiss &amp; Reset
+              <span>{MONTH_NAMES[viewMonth]}</span>
+              <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPickerMode((m) => (m === 'year' ? 'days' : 'year'))}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold ${pickerMode === 'year' ? 'bg-indigo-600 text-white' : 'text-slate-900 hover:bg-indigo-50'}`}
+            >
+              <span>{viewYear}</span>
+              <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setPickerMode('days');
+                if (viewMonth === 0) { setViewYear((y) => y - 1); setViewMonth(11); } else setViewMonth((m) => m - 1);
+              }}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPickerMode('days');
+                if (viewMonth === 11) { setViewYear((y) => y + 1); setViewMonth(0); } else setViewMonth((m) => m + 1);
+              }}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <button type="button" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {pickerMode === 'month' && (
+          <div className="max-h-64 overflow-y-auto rounded-2xl bg-slate-50 p-2">
+            <div className="grid grid-cols-1 gap-1">
+              {MONTH_NAMES.map((name, idx) => (
+                <button
+                  key={name}
+                  ref={idx === viewMonth ? activeItemRef : null}
+                  type="button"
+                  onClick={() => { setViewMonth(idx); setPickerMode('days'); }}
+                  className={`rounded-xl px-4 py-2.5 text-sm font-medium ${idx === viewMonth ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-white'}`}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {pickerMode === 'year' && (
+          <div className="max-h-64 overflow-y-auto rounded-2xl bg-slate-50 p-2">
+            <div className="grid grid-cols-1 gap-1">
+              {yearOptions.map((year) => (
+                <button
+                  key={year}
+                  ref={year === viewYear ? activeItemRef : null}
+                  type="button"
+                  onClick={() => { setViewYear(year); setPickerMode('days'); }}
+                  className={`rounded-xl px-4 py-2.5 text-sm font-medium ${year === viewYear ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-white'}`}
+                >
+                  {year}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {pickerMode === 'days' && (
+          <>
+            <div className="mb-2 grid grid-cols-7 text-center text-[11px] font-medium text-slate-400">
+              {WEEKDAYS.map((d) => <div key={d} className="py-1">{d}</div>)}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {cells.map((dateKey, idx) => {
+                if (!dateKey) return <div key={`empty-${idx}`} className="h-10" />;
+                const dayNum = Number(dateKey.split('-')[2]);
+                const isSelected = dateKey === selectedDate;
+                const isToday = dateKey === todayKey;
+                const summary = tasksByDate[dateKey];
+                const hasIncomplete = summary && summary.incomplete > 0;
+                const allDone = summary && summary.total > 0 && summary.incomplete === 0;
+                const isPastIncomplete = dateKey < todayKey && hasIncomplete;
+                return (
+                  <button
+                    key={dateKey}
+                    type="button"
+                    onClick={() => handleSelectDay(dateKey)}
+                    className={`relative flex h-10 flex-col items-center justify-center rounded-xl text-sm font-medium ${
+                      isSelected ? 'bg-indigo-600 text-white' : isToday ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200' : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{dayNum}</span>
+                    {(hasIncomplete || allDone) && (
+                      <span className={`mt-0.5 h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : isPastIncomplete ? 'bg-amber-500' : hasIncomplete ? 'bg-indigo-400' : 'bg-emerald-500'}`} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+          <div className="flex items-center gap-3 text-[11px] text-slate-500">
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" />Overdue</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-indigo-400" />Planned</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Done</span>
+          </div>
+          <button type="button" onClick={() => handleSelectDay(todayKey)} className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-700">
+            Jump to Today
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TodoForm({ onAdd, selectedDateLabel }) {
+  const [text, setText] = useState('');
+  const [showTimerOptions, setShowTimerOptions] = useState(false);
+  const [hours, setHours] = useState('');
+  const [minutes, setMinutes] = useState('');
+  const configuredSeconds = inputsToSeconds(hours, minutes);
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    onAdd(trimmed, configuredSeconds);
+    setText('');
+    setHours('');
+    setMinutes('');
+    setShowTimerOptions(false);
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-2.5">
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={`Add a goal for ${selectedDateLabel.toLowerCase()}...`}
+          className="flex-1 min-w-0 select-text rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+        />
+        <button
+          type="button"
+          onClick={() => setShowTimerOptions((p) => !p)}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-3 text-xs font-medium shadow-sm ${
+            configuredSeconds || showTimerOptions ? 'border-indigo-200 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600'
+          }`}
+        >
+          <Timer className="h-4 w-4" />
+          <span className="hidden sm:inline">{configuredSeconds ? formatDuration(configuredSeconds) : 'Timer'}</span>
+        </button>
+        <button
+          type="submit"
+          disabled={!text.trim()}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white shadow-sm disabled:opacity-45"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Add</span>
+        </button>
+      </div>
+      {showTimerOptions && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
+          <span className="text-xs font-medium text-indigo-800">Optional countdown:</span>
+          {TIMER_PRESETS_MINUTES.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                const h = Math.floor(preset.minutes / 60);
+                const m = preset.minutes % 60;
+                setHours(h > 0 ? String(h) : '');
+                setMinutes(m > 0 ? String(m) : '');
+              }}
+              className="rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200"
+            >
+              {preset.label}
+            </button>
+          ))}
+          <div className="flex items-center gap-1.5 sm:ml-auto">
+            <input type="number" min="0" max="23" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="0" className="w-12 select-text rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs" />
+            <span className="text-xs text-slate-500">h</span>
+            <input type="number" min="0" max="59" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="0" className="w-12 select-text rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs" />
+            <span className="text-xs text-slate-500">m</span>
+          </div>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function InsertBetweenForm({ orderNumber, onInsert, onCancel }) {
+  const [text, setText] = useState('');
+  const [hours, setHours] = useState('');
+  const [minutes, setMinutes] = useState('');
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    onInsert(trimmed, inputsToSeconds(hours, minutes));
+    setText('');
+    setHours('');
+    setMinutes('');
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="my-2 space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 shadow-sm"
+    >
+      <div className="flex items-center justify-between text-xs font-semibold text-indigo-800">
+        <span>Insert new task after #{orderNumber}</span>
+        <button type="button" onClick={onCancel} className="rounded p-0.5 text-indigo-500 hover:bg-indigo-100">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="flex gap-2">
+        <input
+          type="text"
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Task title..."
+          className="flex-1 min-w-0 select-text rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-indigo-500"
+        />
+        <button
+          type="submit"
+          disabled={!text.trim()}
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-45"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>Insert</span>
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {TIMER_PRESETS_MINUTES.map((preset) => (
+          <button
+            key={preset.label}
+            type="button"
+            onClick={() => {
+              const h = Math.floor(preset.minutes / 60);
+              const m = preset.minutes % 60;
+              setHours(h > 0 ? String(h) : '');
+              setMinutes(m > 0 ? String(m) : '');
+            }}
+            className="rounded-lg bg-white px-2 py-1 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200"
+          >
+            {preset.label}
+          </button>
+        ))}
+        <div className="ml-auto flex items-center gap-1 text-xs text-slate-600">
+          <input type="number" min="0" max="23" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="0" className="w-11 select-text rounded-md border border-slate-200 bg-white px-1.5 py-1 text-center text-xs" />
+          <span>h</span>
+          <input type="number" min="0" max="59" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="0" className="w-11 select-text rounded-md border border-slate-200 bg-white px-1.5 py-1 text-center text-xs" />
+          <span>m</span>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function FilterBar({ activeFilter, onSelectFilter, counts, onClearCompleted }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="inline-flex rounded-xl bg-slate-100 p-1">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => onSelectFilter(f.id)}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${activeFilter === f.id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
+          >
+            <span>{f.label}</span>
+            <span className="rounded-full bg-slate-200/70 px-1.5 py-0.5 text-xs">{counts[f.id]}</span>
+          </button>
+        ))}
+      </div>
+      {counts.completed > 0 && (
+        <button type="button" onClick={onClearCompleted} className="text-xs font-medium text-slate-500 hover:text-rose-600">
+          Clear completed ({counts.completed})
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ActiveFocusBanner({ task, isRunning, hasNextTask, onToggleTimer, onFinishAndNext }) {
+  const remaining = task.remainingSeconds ?? 0;
+  const duration = task.durationSeconds ?? 1;
+  const elapsedPct = Math.min(100, Math.max(0, Math.round(((duration - remaining) / duration) * 100)));
+
+  return (
+    <div className="overflow-hidden rounded-2xl bg-slate-900 p-4 text-white shadow-md">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-indigo-300">
+            <span className={`h-2 w-2 rounded-full ${isRunning ? 'animate-pulse bg-emerald-400' : 'bg-amber-400'}`} />
+            {isRunning ? 'Focusing now' : 'Paused'}
+          </div>
+          <p className="mt-0.5 truncate text-sm font-medium text-white">{task.text}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-xl font-bold tabular-nums sm:text-2xl">{formatDuration(remaining)}</span>
+          <button type="button" onClick={onToggleTimer} className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/15">
+            {isRunning ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          </button>
+          <button type="button" onClick={onFinishAndNext} className="inline-flex items-center gap-1 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-medium">
+            <span>{hasNextTask ? 'Finish & Next' : 'Finish'}</span>
+            {hasNextTask && <ArrowRight className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      </div>
+      <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-white/15">
+        <div className="h-full rounded-full bg-indigo-400 transition-all duration-500" style={{ width: `${elapsedPct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function TodoItem({
+  task, orderNumber, canMoveUp, canMoveDown, isRunning, isInsertingAfter,
+  onToggle, onEdit, onDelete, onMoveUp, onMoveDown, onToggleInsertAfter, onStartPause, onResetTimer, onSetTimer,
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [draftText, setDraftText] = useState(task.text);
+  const [draftHours, setDraftHours] = useState('');
+  const [draftMinutes, setDraftMinutes] = useState('');
+  const [showQuickTimer, setShowQuickTimer] = useState(false);
+
+  const hasTimer = task.durationSeconds !== null;
+  const remaining = task.remainingSeconds ?? 0;
+  const isFinishedTimer = hasTimer && remaining === 0 && !task.completed;
+  const timerProgress = hasTimer ? Math.min(100, Math.max(0, ((task.durationSeconds - remaining) / task.durationSeconds) * 100)) : 0;
+  const isPartiallyUsed = hasTimer && remaining < task.durationSeconds;
+
+  function startEditing() {
+    const split = splitSecondsToInputs(task.durationSeconds);
+    setDraftText(task.text);
+    setDraftHours(split.hours);
+    setDraftMinutes(split.minutes);
+    setIsEditing(true);
+    setShowQuickTimer(false);
+  }
+
+  function saveEdit(e) {
+    e.preventDefault();
+    const trimmed = draftText.trim();
+    if (!trimmed) { setIsEditing(false); return; }
+    onEdit(task.id, trimmed, inputsToSeconds(draftHours, draftMinutes));
+    setIsEditing(false);
+  }
+
+  return (
+    <div
+      className={`rounded-2xl border bg-white p-3 shadow-sm sm:px-4 ${
+        isRunning
+          ? 'border-indigo-300 ring-2 ring-indigo-100'
+          : isFinishedTimer
+            ? 'border-amber-300 bg-amber-50/30'
+            : 'border-slate-100'
+      }`}
+    >
+      <div className="flex items-start gap-2.5 sm:gap-3">
+        <div className="flex shrink-0 flex-col items-center pt-0.5">
+          <span className={`flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold ${isRunning ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+            {orderNumber}
+          </span>
+          {(canMoveUp || canMoveDown) && (
+            <div className="mt-1 flex flex-col">
+              <button
+                type="button"
+                onClick={() => onMoveUp(task.id)}
+                disabled={!canMoveUp}
+                aria-label="Move task up"
+                className="rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-25"
+              >
+                <ChevronUp className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onMoveDown(task.id)}
+                disabled={!canMoveDown}
+                aria-label="Move task down"
+                className="-mt-0.5 rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-25"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onToggle(task.id)}
+          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${task.completed ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 bg-white text-transparent'}`}
+        >
+          <Check className="h-3.5 w-3.5 stroke-[3]" />
+        </button>
+
+        <div className="min-w-0 flex-1">
+          {isEditing ? (
+            <form onSubmit={saveEdit} className="space-y-2.5">
+              <input type="text" value={draftText} onChange={(e) => setDraftText(e.target.value)} className="w-full select-text rounded-lg border border-indigo-300 bg-indigo-50/40 px-2.5 py-1.5 text-sm" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs text-slate-600">
+                  <Timer className="h-3.5 w-3.5 text-indigo-500" />
+                  <input type="number" min="0" max="23" value={draftHours} onChange={(e) => setDraftHours(e.target.value)} placeholder="0" className="w-11 select-text rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs" />
+                  <span>h</span>
+                  <input type="number" min="0" max="59" value={draftMinutes} onChange={(e) => setDraftMinutes(e.target.value)} placeholder="0" className="w-11 select-text rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs" />
+                  <span>m</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={() => setIsEditing(false)} className="rounded-lg px-2.5 py-1 text-xs text-slate-500">Cancel</button>
+                  <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white"><Check className="h-3.5 w-3.5" />Save</button>
+                </div>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <span onDoubleClick={startEditing} className={`flex-1 min-w-0 select-text break-words text-sm sm:text-base ${task.completed ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{task.text}</span>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onToggleInsertAfter(task.id)}
+                    title="Insert new task below"
+                    aria-label="Insert new task below"
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${isInsertingAfter ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400 hover:bg-indigo-50 hover:text-indigo-600'}`}
+                  >
+                    <ListPlus className="h-4 w-4" />
+                  </button>
+                  {!hasTimer && !task.completed && (
+                    <button type="button" onClick={() => setShowQuickTimer((p) => !p)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Timer className="h-4 w-4" /></button>
+                  )}
+                  <button type="button" onClick={startEditing} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Pencil className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => onDelete(task.id)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+                </div>
+              </div>
+
+              {hasTimer && !task.completed && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <span className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-xs font-semibold tabular-nums ${isRunning ? 'bg-indigo-600 text-white' : isFinishedTimer ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}`}>
+                    <Timer className="h-3.5 w-3.5" />
+                    {isFinishedTimer ? "Time's up!" : formatDuration(remaining)}
+                  </span>
+                  {!isFinishedTimer && (
+                    <button type="button" onClick={() => onStartPause(task.id)} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium ${isRunning ? 'bg-slate-800 text-white' : 'bg-indigo-50 text-indigo-700'}`}>
+                      {isRunning ? <><Pause className="h-3 w-3" /><span>Pause</span></> : <><Play className="h-3 w-3" /><span>{isPartiallyUsed ? 'Resume' : 'Start'}</span></>}
+                    </button>
+                  )}
+                  {isPartiallyUsed && (
+                    <button type="button" onClick={() => onResetTimer(task.id)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500">
+                      <RotateCcw className="h-3 w-3" /><span>Reset</span>
+                    </button>
+                  )}
+                  <div className="h-1 min-w-[60px] flex-1 overflow-hidden rounded-full bg-slate-100">
+                    <div className={`h-full rounded-full ${isFinishedTimer ? 'bg-amber-500' : 'bg-indigo-500'}`} style={{ width: `${timerProgress}%` }} />
+                  </div>
+                </div>
+              )}
+
+              {showQuickTimer && !hasTimer && !task.completed && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 p-2">
+                  {TIMER_PRESETS_MINUTES.map((preset) => (
+                    <button key={preset.label} type="button" onClick={() => { onSetTimer(task.id, preset.minutes * 60); setShowQuickTimer(false); }} className="rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+                      {preset.label}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setShowQuickTimer(false)} className="ml-auto text-[11px] text-slate-400">Close</button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const isNative = Boolean(getNativePlugins());
+  const todayKey = getTodayKey();
+  const [tasks, setTasks] = useState(() => loadSavedTasks());
+  const [selectedDate, setSelectedDate] = useState(() => getTodayKey());
+  const [filter, setFilter] = useState('all');
+  const [initialTimer] = useState(() => loadActiveTimerState());
+  const [activeTaskId, setActiveTaskId] = useState(initialTimer.taskId);
+  const [activeEndTime, setActiveEndTime] = useState(initialTimer.endTime);
+  const [lastFocusedTaskId, setLastFocusedTaskId] = useState(initialTimer.taskId);
+  const [notifStatus, setNotifStatus] = useState(() => {
+    if (isNative) return 'unknown';
+    try { return typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'; } catch { return 'unsupported'; }
+  });
+  const [insertAfterId, setInsertAfterId] = useState(null);
+
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [reminderDismissed, setReminderDismissed] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
+  const [nextPromptTaskId, setNextPromptTaskId] = useState(null);
+  const [finishedBannerText, setFinishedBannerText] = useState(null);
+
+  useEffect(() => {
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); } catch {}
+  }, [tasks]);
+
+  useEffect(() => {
+    saveActiveTimerState(activeTaskId, activeEndTime);
+  }, [activeTaskId, activeEndTime]);
+
+  useEffect(() => {
+    const native = getNativePlugins();
+    if (!native || !native.CountdownNotification || !native.CountdownNotification.checkNotificationPermission) return;
+
+    const refreshStatus = () => {
+      native.CountdownNotification.checkNotificationPermission()
+        .then((res) => {
+          if (res && res.granted) setNotifStatus('granted');
+          else setNotifStatus('denied');
+        })
+        .catch(() => {});
+    };
+
+    refreshStatus();
+    const onVis = () => { if (document.visibilityState === 'visible') refreshStatus(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', refreshStatus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', refreshStatus);
+    };
+  }, [isNative]);
+
+  useEffect(() => {
+    if (!activeTaskId || !activeEndTime) return undefined;
+    let finishedTargetText = null;
+
+    function syncRemainingTime() {
+      const nextRemaining = Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000));
+      setTasks((prevTasks) => {
+        const target = prevTasks.find((t) => t.id === activeTaskId);
+        if (!target || target.remainingSeconds === null) return prevTasks;
+        if (target.remainingSeconds === nextRemaining) return prevTasks;
+        if (nextRemaining === 0) finishedTargetText = target.text;
+        return prevTasks.map((task) => task.id === activeTaskId ? { ...task, remainingSeconds: nextRemaining } : task);
+      });
+
+      if (nextRemaining === 0 && finishedTargetText) {
+        setActiveTaskId(null);
+        setActiveEndTime(null);
+        setFinishedBannerText(finishedTargetText);
+        playFinishChime();
+        showAppNotification('StudyTime — Finished!', `Time is up for: "${finishedTargetText}". Great work!`, { tag: 'studytime-finish', renotify: true, requireInteraction: true });
+        finishedTargetText = null;
+      }
+    }
+
+    syncRemainingTime();
+    const intervalId = window.setInterval(syncRemainingTime, 1000);
+    const onVis = () => { if (document.visibilityState === 'visible') syncRemainingTime(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', syncRemainingTime);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', syncRemainingTime);
+    };
+  }, [activeTaskId, activeEndTime]);
+
+  async function handleEnableNotifications() {
+    const native = getNativePlugins();
+    if (native && native.CountdownNotification && native.CountdownNotification.requestNotificationPermission) {
+      try {
+        const res = await native.CountdownNotification.requestNotificationPermission();
+        if (res && res.granted) {
+          setNotifStatus('granted');
+          return;
+        }
+        if (native.CountdownNotification.openNotificationSettings) {
+          await native.CountdownNotification.openNotificationSettings();
+        }
+        return;
+      } catch {}
+    }
+    try {
+      if (!('Notification' in window)) return;
+      const result = await Notification.requestPermission();
+      setNotifStatus(result);
+    } catch {}
+  }
+
+  function handleAddTask(text, durationSeconds) {
+    setTasks((prev) => [...prev, {
+      id: createTaskId(),
+      text,
+      completed: false,
+      date: selectedDate,
+      durationSeconds: durationSeconds ?? null,
+      remainingSeconds: durationSeconds ?? null,
+    }]);
+  }
+
+  function handleInsertAfterTask(afterTaskId, text, durationSeconds) {
+    const newTask = {
+      id: createTaskId(),
+      text,
+      completed: false,
+      date: selectedDate,
+      durationSeconds: durationSeconds ?? null,
+      remainingSeconds: durationSeconds ?? null,
+    };
+    setTasks((prev) => {
+      const idx = prev.findIndex((t) => t.id === afterTaskId);
+      if (idx === -1) return [...prev, newTask];
+      const next = [...prev];
+      next.splice(idx + 1, 0, newTask);
+      return next;
+    });
+    setInsertAfterId(null);
+  }
+
+  function findNextIncompleteTask(currentTasks, dateKey, afterTaskId) {
+    return currentTasks.filter((t) => t.date === dateKey && !t.completed && t.id !== afterTaskId)[0] || null;
+  }
+
+  function handleToggleTask(id) {
+    const target = tasks.find((t) => t.id === id);
+    if (!target) return;
+    const willComplete = !target.completed;
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, completed: willComplete } : t)));
+    if (willComplete) {
+      stopFinishAlarm();
+      if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
+      if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
+      if (finishedBannerText === target.text) setFinishedBannerText(null);
+      const nextTask = findNextIncompleteTask(tasks, target.date, id);
+      setNextPromptTaskId(nextTask ? nextTask.id : null);
+    }
+  }
+
+  function handleEditTask(id, newText, newDurationSeconds) {
+    const existing = tasks.find((t) => t.id === id);
+    const changed = existing ? existing.durationSeconds !== newDurationSeconds : true;
+    if (activeTaskId === id) {
+      if (newDurationSeconds === null) {
+        setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert();
+      } else if (changed) {
+        const nextEnd = Date.now() + newDurationSeconds * 1000;
+        setActiveEndTime(nextEnd);
+        setFinishedBannerText(null);
+        stopFinishAlarm();
+        startLiveTimerAlert(newText, nextEnd, newDurationSeconds);
+      }
+    }
+    setTasks((prev) => prev.map((t) => {
+      if (t.id !== id) return t;
+      const dChanged = t.durationSeconds !== newDurationSeconds;
+      return {
+        ...t,
+        text: newText,
+        durationSeconds: newDurationSeconds,
+        remainingSeconds: newDurationSeconds === null ? null : dChanged ? newDurationSeconds : t.remainingSeconds,
+      };
+    }));
+  }
+
+  function handleDeleteTask(id) {
+    stopFinishAlarm();
+    if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
+    if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
+    if (nextPromptTaskId === id) setNextPromptTaskId(null);
+    if (insertAfterId === id) setInsertAfterId(null);
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+  }
+
+  function handleClearCompleted() {
+    setTasks((prev) => prev.filter((t) => !(t.date === selectedDate && t.completed)));
+  }
+
+  function handleMoveTask(id, direction) {
+    setTasks((prev) => {
+      const dayIndices = [];
+      prev.forEach((t, idx) => { if (t.date === selectedDate) dayIndices.push(idx); });
+      const pos = dayIndices.findIndex((idx) => prev[idx].id === id);
+      const swap = pos + direction;
+      if (pos === -1 || swap < 0 || swap >= dayIndices.length) return prev;
+      const next = [...prev];
+      [next[dayIndices[pos]], next[dayIndices[swap]]] = [next[dayIndices[swap]], next[dayIndices[pos]]];
+      return next;
+    });
+  }
+
+  function handleStartPause(id) {
+    setFinishedBannerText(null);
+    stopFinishAlarm();
+    setNextPromptTaskId(null);
+    const target = tasks.find((t) => t.id === id);
+    if (!target || target.durationSeconds === null) return;
+    if (activeTaskId === id) {
+      const pausedRemaining = activeEndTime ? Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000)) : target.remainingSeconds;
+      setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, remainingSeconds: pausedRemaining } : t)));
+      setActiveTaskId(null); setActiveEndTime(null);
+      stopLiveTimerAlert();
+    } else {
+      const secondsToRun = target.remainingSeconds === 0 ? target.durationSeconds : target.remainingSeconds;
+      if (target.remainingSeconds === 0) {
+        setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, remainingSeconds: t.durationSeconds } : t)));
+      }
+      const nextEnd = Date.now() + secondsToRun * 1000;
+      setActiveTaskId(id); setActiveEndTime(nextEnd); setLastFocusedTaskId(id);
+      startLiveTimerAlert(target.text, nextEnd, secondsToRun);
+    }
+  }
+
+  function handleResetTimer(id) {
+    stopFinishAlarm();
+    if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
+    setFinishedBannerText(null);
+    setTasks((prev) => prev.map((t) => (t.id === id && t.durationSeconds !== null ? { ...t, remainingSeconds: t.durationSeconds } : t)));
+  }
+
+  function handleSetTimer(id, durationSeconds) {
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, durationSeconds, remainingSeconds: durationSeconds } : t)));
+  }
+
+  function handleFinishAndNext(taskId) {
+    stopFinishAlarm();
+    const current = tasks.find((t) => t.id === taskId);
+    if (!current) return;
+    const nextTask = findNextIncompleteTask(tasks, current.date, taskId);
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, completed: true } : t)));
+    setActiveTaskId(null); setActiveEndTime(null); setLastFocusedTaskId(null); setFinishedBannerText(null);
+    stopLiveTimerAlert();
+    if (nextTask && nextTask.durationSeconds !== null) {
+      const nextSeconds = nextTask.remainingSeconds === 0 ? nextTask.durationSeconds : nextTask.remainingSeconds;
+      const nextEnd = Date.now() + nextSeconds * 1000;
+      setActiveTaskId(nextTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextTask.id);
+      startLiveTimerAlert(nextTask.text, nextEnd, nextSeconds);
+    } else if (nextTask) {
+      setNextPromptTaskId(nextTask.id);
+    }
+  }
+
+  function handleMoveOverdueToToday() {
+    setTasks((prev) => prev.map((t) => (!t.completed && t.date < todayKey ? { ...t, date: todayKey } : t)));
+    setSelectedDate(todayKey);
+    setReminderDismissed(true);
+  }
+
+  const tasksByDate = tasks.reduce((acc, t) => {
+    if (!acc[t.date]) acc[t.date] = { total: 0, incomplete: 0 };
+    acc[t.date].total += 1;
+    if (!t.completed) acc[t.date].incomplete += 1;
+    return acc;
+  }, {});
+
+  const overdueTasks = tasks.filter((t) => !t.completed && t.date < todayKey);
+  const earliestOverdueDate = overdueTasks.length > 0 ? overdueTasks.map((t) => t.date).sort()[0] : null;
+  const dayTasks = tasks.filter((t) => t.date === selectedDate);
+  const counts = {
+    all: dayTasks.length,
+    active: dayTasks.filter((t) => !t.completed).length,
+    completed: dayTasks.filter((t) => t.completed).length,
+  };
+  const filteredTasks = dayTasks.filter((t) => (filter === 'active' ? !t.completed : filter === 'completed' ? t.completed : true));
+  const completionPercent = counts.all === 0 ? 0 : Math.round((counts.completed / counts.all) * 100);
+  const focusTask = tasks.find((t) => t.id === (activeTaskId || lastFocusedTaskId));
+  const showFocusBanner = Boolean(focusTask && !focusTask.completed && focusTask.durationSeconds !== null);
+  const hasNextForFocus = showFocusBanner ? Boolean(findNextIncompleteTask(tasks, focusTask.date, focusTask.id)) : false;
+  const nextPromptTask = nextPromptTaskId ? tasks.find((t) => t.id === nextPromptTaskId && !t.completed) : null;
+  const selectedDateLabel = formatDateHeading(selectedDate);
+
+  return (
+    <div
+      style={{ WebkitTouchCallout: 'none' }}
+      className="min-h-screen select-none bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 px-4 py-6 font-sans text-slate-900 sm:py-10"
+    >
+      <div className="mx-auto max-w-2xl">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <button type="button" onClick={() => setIsCalendarOpen(true)} className="relative inline-flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200/80">
+              <Calendar className="h-4 w-4 text-indigo-600" />
+              <span>{formatShortDate(selectedDate)}</span>
+              {overdueTasks.length > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">{overdueTasks.length}</span>
+              )}
+            </button>
+            <div className="flex items-center gap-2.5">
+              <div className="hidden h-10 w-10 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm sm:flex">
+                <ClipboardList className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-lg font-bold tracking-tight sm:text-xl">{selectedDateLabel}&apos;s Goals</h1>
+                <p className="text-xs text-slate-500">{counts.all === 0 ? 'No goals yet' : `${counts.active} left · ${completionPercent}% done`}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {notifStatus !== 'granted' && notifStatus !== 'unsupported' && (
+              <button
+                type="button"
+                onClick={handleEnableNotifications}
+                title="Enable notification permission"
+                aria-label="Enable notification permission"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-2.5 py-2 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200/80 hover:bg-indigo-100"
+              >
+                <BellRing className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Alerts</span>
+              </button>
+            )}
+            <div className="flex items-center gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200/70">
+              <button type="button" onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronLeft className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setSelectedDate(todayKey)} className={`rounded-lg px-2 py-1 text-xs font-medium ${selectedDate === todayKey ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600'}`}>Today</button>
+              <button type="button" onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronRight className="h-4 w-4" /></button>
+            </div>
+          </div>
+        </header>
+
+        {overdueTasks.length > 0 && !reminderDismissed && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900 shadow-sm">
+            <div className="flex items-center gap-2.5">
+              <Bell className="h-4 w-4 shrink-0 text-amber-600" />
+              <p className="text-xs font-medium sm:text-sm">You have <strong>{overdueTasks.length} unfinished {overdueTasks.length === 1 ? 'task' : 'tasks'}</strong> from previous {overdueTasks.length === 1 ? 'day' : 'days'}.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {earliestOverdueDate && <button type="button" onClick={() => setSelectedDate(earliestOverdueDate)} className="rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">Review</button>}
+              <button type="button" onClick={handleMoveOverdueToToday} className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-medium text-white">Move to Today</button>
+              <button type="button" onClick={() => setReminderDismissed(true)} className="rounded-lg p-1 text-amber-600"><X className="h-4 w-4" /></button>
+            </div>
+          </div>
+        )}
+
+        {finishedBannerText && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900 shadow-sm">
+            <p className="text-xs font-medium sm:text-sm">Countdown finished for <strong>&ldquo;{finishedBannerText}&rdquo;</strong> — tap Stop Alarm or mark it done.</p>
+            <button
+              type="button"
+              onClick={() => { setFinishedBannerText(null); stopFinishAlarm(); }}
+              className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white"
+            >
+              Stop Alarm
             </button>
           </div>
         )}
 
-        <div style={{ fontSize: 56, fontWeight: 800, letterSpacing: 2, margin: "8px 0 20px" }}>
-          {formatTime(secondsLeft)}
-        </div>
+        <main className="space-y-5 rounded-3xl bg-white/85 p-4 shadow-lg shadow-slate-200/50 ring-1 ring-slate-200/60 backdrop-blur sm:p-6">
+          {showFocusBanner && (
+            <ActiveFocusBanner
+              task={focusTask}
+              isRunning={activeTaskId === focusTask.id}
+              hasNextTask={hasNextForFocus}
+              onToggleTimer={() => handleStartPause(focusTask.id)}
+              onFinishAndNext={() => handleFinishAndNext(focusTask.id)}
+            />
+          )}
 
-        <div style={{ display: "flex", gap: 8, justifyContent: "center", marginBottom: 16 }}>
-          {[1, 15, 25, 50].map((mins) => (
-            <button
-              key={mins}
-              type="button"
-              onClick={() => handlePreset(mins)}
-              style={{
-                padding: "8px 12px",
-                borderRadius: 10,
-                border: "1px solid #475569",
-                background: "#0f172a",
-                color: "#e2e8f0",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              {mins}m
-            </button>
-          ))}
-        </div>
+          {nextPromptTask && !activeTaskId && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/70 px-4 py-3">
+              <p className="text-xs text-indigo-900 sm:text-sm">Next up: <strong>{nextPromptTask.text}</strong></p>
+              <div className="flex items-center gap-1.5">
+                {nextPromptTask.durationSeconds !== null ? (
+                  <button type="button" onClick={() => handleStartPause(nextPromptTask.id)} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white">
+                    <Play className="h-3.5 w-3.5" />Start ({formatDuration(nextPromptTask.remainingSeconds)})
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => {
+                    const nextEnd = Date.now() + 1800 * 1000;
+                    handleSetTimer(nextPromptTask.id, 1800);
+                    setActiveTaskId(nextPromptTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextPromptTask.id); setNextPromptTaskId(null);
+                    startLiveTimerAlert(nextPromptTask.text, nextEnd, 1800);
+                  }} className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white">Start 30m</button>
+                )}
+                <button type="button" onClick={() => setNextPromptTaskId(null)} className="rounded-lg p-1 text-indigo-400"><X className="h-4 w-4" /></button>
+              </div>
+            </div>
+          )}
 
-        <div style={{ display: "flex", gap: 10 }}>
-          <button
-            type="button"
-            onClick={handleStartOrPause}
-            style={{
-              flex: 1,
-              padding: 14,
-              borderRadius: 12,
-              border: 0,
-              background: "#4f46e5",
-              color: "#fff",
-              fontSize: 16,
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            {isRunning ? "Pause" : "Start"}
-          </button>
-          <button
-            type="button"
-            onClick={handleReset}
-            style={{
-              padding: "14px 18px",
-              borderRadius: 12,
-              border: "1px solid #475569",
-              background: "#0f172a",
-              color: "#f8fafc",
-              fontSize: 16,
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            Reset
-          </button>
-        </div>
+          {counts.all > 0 && (
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-indigo-600 transition-all duration-300" style={{ width: `${completionPercent}%` }} />
+            </div>
+          )}
 
-        {notifPermission !== "granted" && (
-          <button
-            type="button"
-            onClick={handleRequestNotifications}
-            style={{
-              width: "100%",
-              marginTop: 12,
-              padding: 12,
-              borderRadius: 12,
-              border: "1px solid #475569",
-              background: "transparent",
-              color: "#a5b4fc",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Enable Notifications
-          </button>
-        )}
+          <TodoForm onAdd={handleAddTask} selectedDateLabel={selectedDateLabel} />
+          <FilterBar activeFilter={filter} onSelectFilter={setFilter} counts={counts} onClearCompleted={handleClearCompleted} />
+
+          {filteredTasks.length > 0 ? (
+            <ul className="space-y-2.5">
+              {filteredTasks.map((task) => {
+                const dayOrderIndex = dayTasks.findIndex((t) => t.id === task.id);
+                const isInsertingAfter = insertAfterId === task.id;
+                return (
+                  <li key={task.id}>
+                    <TodoItem
+                      task={task}
+                      orderNumber={dayOrderIndex + 1}
+                      canMoveUp={dayOrderIndex > 0}
+                      canMoveDown={dayOrderIndex < dayTasks.length - 1}
+                      isRunning={activeTaskId === task.id}
+                      isInsertingAfter={isInsertingAfter}
+                      onToggle={handleToggleTask}
+                      onEdit={handleEditTask}
+                      onDelete={handleDeleteTask}
+                      onMoveUp={(id) => handleMoveTask(id, -1)}
+                      onMoveDown={(id) => handleMoveTask(id, 1)}
+                      onToggleInsertAfter={(id) => setInsertAfterId((cur) => (cur === id ? null : id))}
+                      onStartPause={handleStartPause}
+                      onResetTimer={handleResetTimer}
+                      onSetTimer={handleSetTimer}
+                    />
+                    {isInsertingAfter && (
+                      <InsertBetweenForm
+                        orderNumber={dayOrderIndex + 1}
+                        onInsert={(text, dur) => handleInsertAfterTask(task.id, text, dur)}
+                        onCancel={() => setInsertAfterId(null)}
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-10 text-center">
+              <p className="text-sm font-medium text-slate-600">No goals planned for {selectedDateLabel.toLowerCase()}.</p>
+            </div>
+          )}
+        </main>
+
+        <footer className="mt-4 flex flex-wrap items-center justify-center gap-2 text-center text-xs text-slate-400">
+          <span>StudyTime · Saved locally in your browser.</span>
+          <button type="button" onClick={() => setShowSplash(true)} className="font-medium text-indigo-500 underline">Replay intro</button>
+        </footer>
       </div>
+
+      {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
+
+      {isCalendarOpen && (
+        <CalendarPanel selectedDate={selectedDate} onSelectDate={setSelectedDate} onClose={() => setIsCalendarOpen(false)} tasksByDate={tasksByDate} todayKey={todayKey} />
+      )}
     </div>
   );
 }
