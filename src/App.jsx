@@ -100,13 +100,13 @@ const COPY = {
     sample2: 'Practice React props and useEffect cleanup',
     sample3: 'Quick untimed task (timers are optional)',
     samplePrev: 'Review yesterday’s unfinished study goal',
-    botHi: 'Hi! Ready?',
-    botWatching: 'Watching...',
-    botHappy: 'Nice!',
-    botFocused: 'In the zone',
-    botAlarm: 'Time up!',
-    botNudging: 'Overdue!',
-    botPoke: 'Beep boop!',
+    botHi: 'Hi!',
+    botWatching: 'Peek!',
+    botHappy: 'Yay!',
+    botFocused: 'Focus',
+    botAlarm: 'Done!',
+    botNudging: 'Psst!',
+    botPoke: 'Hehe!',
     months: [
       'January', 'February', 'March', 'April', 'May', 'June',
       'July', 'August', 'September', 'October', 'November', 'December',
@@ -179,12 +179,12 @@ const COPY = {
     sample3: 'مهمة سريعة بدون مؤقت',
     samplePrev: 'مراجعة هدف دراسي متبقٍ من أمس',
     botHi: 'أهلاً!',
-    botWatching: 'أراقبك...',
-    botHappy: 'رائع!',
-    botFocused: 'تركيز!',
+    botWatching: 'أراقب!',
+    botHappy: 'ياي!',
+    botFocused: 'تركيز',
     botAlarm: 'انتهى!',
-    botNudging: 'متأخر!',
-    botPoke: 'بيب بوب!',
+    botNudging: 'بسست!',
+    botPoke: 'ههه!',
     months: [
       'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
       'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
@@ -206,19 +206,21 @@ const TIMER_PRESETS_MINUTES = [
   { label: '2h', minutes: 120 },
 ];
 
-const ROBOT_WAYPOINTS = [
-  { x: 0.82, y: 0.78 },
-  { x: 0.18, y: 0.74 },
-  { x: 0.84, y: 0.42 },
-  { x: 0.16, y: 0.36 },
-  { x: 0.52, y: 0.86 },
-  { x: 0.78, y: 0.22 },
-  { x: 0.24, y: 0.84 },
-  { x: 0.5, y: 0.16 },
+// Normalized spots around the viewport + block-hiding cover zones
+const ROBOT_SPOTS = [
+  { x: 0.84, y: 0.86, hiding: false },
+  { x: 0.16, y: 0.84, hiding: false },
+  { x: 0.88, y: 0.34, hiding: true },
+  { x: 0.12, y: 0.44, hiding: true },
+  { x: 0.50, y: 0.91, hiding: true },
+  { x: 0.86, y: 0.62, hiding: true },
+  { x: 0.14, y: 0.68, hiding: true },
+  { x: 0.52, y: 0.14, hiding: false },
 ];
 
-// --- Tactile UI Sound Engine (Web Audio API) ---
+// --- Modern Minimal UI Audio (Web Audio API) ---
 let uiAudioCtx = null;
+let noiseBufferCache = null;
 
 function getUiAudioContext() {
   if (typeof window === 'undefined') return null;
@@ -231,82 +233,92 @@ function getUiAudioContext() {
   return uiAudioCtx;
 }
 
-function playUiSound(type = 'click') {
+function getSoftNoiseBuffer(ctx) {
+  if (noiseBufferCache && noiseBufferCache.sampleRate === ctx.sampleRate) {
+    return noiseBufferCache;
+  }
+  const length = Math.floor(ctx.sampleRate * 0.03);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i += 1) {
+    const env = 1 - i / length;
+    data[i] = (Math.random() * 2 - 1) * env * env;
+  }
+  noiseBufferCache = buffer;
+  return buffer;
+}
+
+function playUiSound(type = 'tap') {
   try {
     const ctx = getUiAudioContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    if (type === 'click') {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(560, now);
-      osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.09, now + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.055);
-    } else if (type === 'add') {
-      [520, 740].forEach((freq, idx) => {
+    if (type === 'tap') {
+      const noise = ctx.createBufferSource();
+      noise.buffer = getSoftNoiseBuffer(ctx);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2400, now);
+      filter.Q.setValueAtTime(1.4, now);
+
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.06, now);
+      noiseGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.022);
+
+      noise.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.025);
+
+      const body = ctx.createOscillator();
+      const bodyGain = ctx.createGain();
+      body.type = 'sine';
+      body.frequency.setValueAtTime(190, now);
+      body.frequency.exponentialRampToValueAtTime(95, now + 0.035);
+      bodyGain.gain.setValueAtTime(0.045, now);
+      bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.038);
+
+      body.connect(bodyGain);
+      bodyGain.connect(ctx.destination);
+      body.start(now);
+      body.stop(now + 0.04);
+    } else if (type === 'done') {
+      [587.33, 880].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
+        const t0 = now + idx * 0.065;
         osc.type = 'sine';
-        const t0 = now + idx * 0.06;
         osc.frequency.setValueAtTime(freq, t0);
-        gain.gain.setValueAtTime(0.001, t0);
-        gain.gain.exponentialRampToValueAtTime(0.11, t0 + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(0.075, t0 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.24);
+
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(t0);
-        osc.stop(t0 + 0.15);
-      });
-    } else if (type === 'complete') {
-      [587.33, 783.99, 1046.5].forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        const t0 = now + idx * 0.075;
-        osc.frequency.setValueAtTime(freq, t0);
-        gain.gain.setValueAtTime(0.001, t0);
-        gain.gain.exponentialRampToValueAtTime(0.13, t0 + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t0);
-        osc.stop(t0 + 0.24);
+        osc.stop(t0 + 0.26);
       });
     } else if (type === 'chirp') {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(640, now);
-      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.09);
-      osc.frequency.exponentialRampToValueAtTime(860, now + 0.18);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.21);
-    } else if (type === 'timer') {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, now);
-      osc.frequency.setValueAtTime(660, now + 0.07);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.15);
+      [523.25, 698.46].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const t0 = now + idx * 0.055;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(0.06, t0 + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.12);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.13);
+      });
     }
   } catch {}
 }
@@ -589,15 +601,17 @@ function loadSavedTasks() {
 function RobotBuddy({
   mood = 'watching',
   gaze = { x: 0, y: 0 },
-  size = 84,
+  size = 86,
   floating = false,
-  position = { x: 0.82, y: 0.78 },
+  position = { x: 0.84, y: 0.86 },
+  isRunning = false,
+  isHiding = false,
   bubbleText = '',
   onPoke,
 }) {
   const gx = Math.max(-5, Math.min(5, gaze.x * 5));
   const gy = Math.max(-4, Math.min(4, gaze.y * 4));
-  const tilt = Math.max(-12, Math.min(12, gaze.x * 11));
+  const tilt = Math.max(-10, Math.min(10, gaze.x * 9));
   const isWaving = mood === 'wave' || mood === 'poke';
 
   return (
@@ -607,32 +621,37 @@ function RobotBuddy({
           ? {
               left: `${Math.round(position.x * 100)}%`,
               top: `${Math.round(position.y * 100)}%`,
-              transform: `translate(-50%, -50%) rotate(${tilt * 0.45}deg)`,
+              transform: `translate(-50%, ${isHiding ? '-18%' : '-50%'}) rotate(${tilt * 0.35}deg)`,
               transition:
-                'left 1400ms cubic-bezier(0.22, 1, 0.36, 1), top 1400ms cubic-bezier(0.22, 1, 0.36, 1), transform 350ms ease-out',
+                'left 1250ms cubic-bezier(0.22, 1, 0.36, 1), top 1250ms cubic-bezier(0.22, 1, 0.36, 1), transform 450ms ease-out',
             }
-          : { transform: `rotate(${tilt * 0.35}deg)`, transition: 'transform 300ms ease-out' }
+          : { transform: `rotate(${tilt * 0.3}deg)`, transition: 'transform 300ms ease-out' }
       }
-      className={floating ? 'fixed z-40 pointer-events-none' : 'relative inline-flex select-none'}
+      className={floating ? 'fixed z-20 pointer-events-none' : 'relative inline-flex select-none'}
     >
       <style>{`
-        @keyframes stRobotFloat3D {
-          0%, 100% { transform: translateY(0px) scale(1); }
-          50% { transform: translateY(-7px) scale(1.02); }
+        @keyframes stBotRunLeft {
+          0%, 100% { transform: rotate(22deg) translateY(0px); }
+          50% { transform: rotate(-28deg) translateY(-4px); }
         }
-        @keyframes stRobotWave3D {
+        @keyframes stBotRunRight {
+          0%, 100% { transform: rotate(-24deg) translateY(-4px); }
+          50% { transform: rotate(26deg) translateY(0px); }
+        }
+        @keyframes stBotIdleHop {
+          0%, 100% { transform: translateY(0px); }
+          50% { transform: translateY(-4px); }
+        }
+        @keyframes stBotWaveArm {
           0%, 100% { transform: rotate(0deg); }
-          25% { transform: rotate(-38deg); }
-          50% { transform: rotate(18deg); }
-          75% { transform: rotate(-34deg); }
+          25% { transform: rotate(-36deg); }
+          50% { transform: rotate(14deg); }
+          75% { transform: rotate(-30deg); }
         }
-        @keyframes stBeaconGlow {
-          0%, 100% { opacity: 0.75; transform: scale(1); }
-          50% { opacity: 1; transform: scale(1.3); }
-        }
-        .st-robot-float-3d { animation: stRobotFloat3D 2.9s ease-in-out infinite; }
-        .st-robot-wave-3d { transform-origin: 96px 70px; animation: stRobotWave3D 0.85s ease-in-out infinite; }
-        .st-beacon-glow { transform-origin: 60px 13px; animation: stBeaconGlow 1.7s ease-in-out infinite; }
+        .st-bot-idle { animation: stBotIdleHop 2.4s ease-in-out infinite; }
+        .st-bot-leg-l { transform-origin: 48px 94px; animation: stBotRunLeft 0.42s ease-in-out infinite; }
+        .st-bot-leg-r { transform-origin: 72px 94px; animation: stBotRunRight 0.42s ease-in-out infinite; }
+        .st-bot-wave { transform-origin: 95px 72px; animation: stBotWaveArm 0.85s ease-in-out infinite; }
       `}</style>
 
       <div className="pointer-events-auto relative flex flex-col items-center">
@@ -650,128 +669,112 @@ function RobotBuddy({
         >
           <svg
             width={size}
-            height={size}
-            viewBox="0 0 120 120"
-            className="st-robot-float-3d overflow-visible drop-shadow-[0_14px_22px_rgba(30,27,75,0.28)]"
+            height={size * 1.08}
+            viewBox="0 0 120 132"
+            className={`${isRunning ? '' : 'st-bot-idle'} overflow-visible drop-shadow-[0_12px_18px_rgba(15,23,42,0.24)]`}
           >
             <defs>
-              <linearGradient id="stShellGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <linearGradient id="stSkin3D" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#ffffff" />
-                <stop offset="55%" stopColor="#eef2ff" />
-                <stop offset="100%" stopColor="#c7d2fe" />
+                <stop offset="65%" stopColor="#f1f5f9" />
+                <stop offset="100%" stopColor="#cbd5e1" />
               </linearGradient>
-              <linearGradient id="stVisorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#1e1b4b" />
-                <stop offset="100%" stopColor="#0f172a" />
+              <linearGradient id="stHoodie3D" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#6366f1" />
+                <stop offset="100%" stopColor="#312e81" />
               </linearGradient>
-              <linearGradient id="stGlassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#e0e7ff" stopOpacity="0.88" />
-                <stop offset="100%" stopColor="#818cf8" stopOpacity="0.32" />
+              <linearGradient id="stScarf3D" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#fb7185" />
+                <stop offset="100%" stopColor="#e11d48" />
               </linearGradient>
-              <radialGradient id="stChestGlow" cx="50%" cy="40%" r="60%">
-                <stop offset="0%" stopColor="#a5b4fc" />
-                <stop offset="100%" stopColor="#4f46e5" />
-              </radialGradient>
+              <linearGradient id="stLens3D" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.92" />
+                <stop offset="100%" stopColor="#7dd3fc" stopOpacity="0.35" />
+              </linearGradient>
             </defs>
 
-            {/* Ground shadow */}
-            <ellipse cx="60" cy="111" rx="28" ry="5.5" fill="#0f172a" opacity="0.16" />
+            {/* Shadow */}
+            <ellipse cx="60" cy="124" rx="26" ry="5" fill="#0f172a" opacity="0.16" />
 
-            {/* Antenna */}
-            <line x1="60" y1="15" x2="60" y2="31" stroke="#4338ca" strokeWidth="4.2" strokeLinecap="round" />
-            <circle
-              cx="60"
-              cy="12"
-              r="6.2"
-              className="st-beacon-glow"
-              fill={mood === 'alarm' ? '#f59e0b' : mood === 'happy' || mood === 'poke' ? '#10b981' : '#6366f1'}
-            />
-
-            {/* Ears / Side caps */}
-            <rect x="18" y="43" width="9" height="22" rx="4.5" fill="#6366f1" />
-            <rect x="93" y="43" width="9" height="22" rx="4.5" fill="#6366f1" />
-
-            {/* Left Arm */}
-            <path
-              d="M31 74 Q15 84 22 98"
-              fill="none"
-              stroke="url(#stShellGrad)"
-              strokeWidth="9.5"
-              strokeLinecap="round"
-            />
-            <circle cx="22" cy="99" r="5.5" fill="#4f46e5" />
-
-            {/* Right Waving Arm */}
-            <g className={isWaving ? 'st-robot-wave-3d' : ''}>
-              <path
-                d="M89 74 Q108 61 104 40"
-                fill="none"
-                stroke="url(#stShellGrad)"
-                strokeWidth="9.5"
-                strokeLinecap="round"
-              />
-              <circle cx="104" cy="38" r="6.5" fill="#6366f1" />
+            {/* Articulated Legs & Sneakers */}
+            <g className={isRunning ? 'st-bot-leg-l' : ''}>
+              <rect x="44" y="94" width="8" height="16" rx="4" fill="#334155" />
+              <path d="M37 109 Q48 104 54 112 Q54 118 38 118 Q34 114 37 109 Z" fill="#f43f5e" stroke="#ffffff" strokeWidth="1.5" />
+            </g>
+            <g className={isRunning ? 'st-bot-leg-r' : ''}>
+              <rect x="68" y="94" width="8" height="16" rx="4" fill="#334155" />
+              <path d="M66 112 Q72 104 83 109 Q86 114 82 118 Q66 118 66 112 Z" fill="#f43f5e" stroke="#ffffff" strokeWidth="1.5" />
             </g>
 
-            {/* 3D Torso */}
-            <rect x="37" y="69" width="46" height="33" rx="15" fill="url(#stShellGrad)" stroke="#a5b4fc" strokeWidth="2.5" />
-            <circle cx="60" cy="86" r="8.5" fill="#1e1b4b" />
-            <circle cx="60" cy="86" r="5.5" fill="url(#stChestGlow)" />
-            <circle cx="58" cy="84" r="2" fill="#ffffff" opacity="0.85" />
+            {/* Hoodie Torso */}
+            <path d="M35 72 Q60 66 85 72 L89 98 Q60 105 31 98 Z" fill="url(#stHoodie3D)" stroke="#c7d2fe" strokeWidth="2" />
+            {/* Hoodie Pocket & Drawstrings */}
+            <path d="M44 87 Q60 92 76 87 L74 97 Q60 101 46 97 Z" fill="#4338ca" opacity="0.7" />
+            <line x1="54" y1="74" x2="54" y2="85" stroke="#e0e7ff" strokeWidth="2" strokeLinecap="round" />
+            <line x1="66" y1="74" x2="66" y2="85" stroke="#e0e7ff" strokeWidth="2" strokeLinecap="round" />
 
-            {/* 3D Head */}
-            <rect x="24" y="29" width="72" height="48" rx="22" fill="url(#stShellGrad)" stroke="#4f46e5" strokeWidth="3.2" />
-            {/* Top rim highlight */}
-            <path d="M40 34 Q60 30 80 34" fill="none" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" opacity="0.85" />
+            {/* Left Sleeve + Glove */}
+            <path d="M35 76 Q17 85 22 97" fill="none" stroke="url(#stHoodie3D)" strokeWidth="9.5" strokeLinecap="round" />
+            <circle cx="22" cy="98" r="5.2" fill="#f8fafc" stroke="#4f46e5" strokeWidth="1.8" />
 
-            {/* Face Visor */}
-            <rect x="30" y="37" width="60" height="32" rx="15" fill="url(#stVisorGrad)" />
+            {/* Right Waving Sleeve + Glove */}
+            <g className={isWaving ? 'st-bot-wave' : ''}>
+              <path d="M85 76 Q107 62 103 40" fill="none" stroke="url(#stHoodie3D)" strokeWidth="9.5" strokeLinecap="round" />
+              <circle cx="103" cy="38" r="6" fill="#f8fafc" stroke="#4f46e5" strokeWidth="1.8" />
+            </g>
 
-            {/* Cheeks */}
-            <ellipse cx="38" cy="62" rx="5.2" ry="2.8" fill="#fb7185" opacity={mood === 'happy' || mood === 'poke' ? '0.95' : '0.45'} />
-            <ellipse cx="82" cy="62" rx="5.2" ry="2.8" fill="#fb7185" opacity={mood === 'happy' || mood === 'poke' ? '0.95' : '0.45'} />
+            {/* Cozy Scarf */}
+            <rect x="38" y="66" width="44" height="9" rx="4.5" fill="url(#stScarf3D)" />
+            <path d="M71 72 L77 88 L69 87 L65 73 Z" fill="#e11d48" />
 
-            {/* Glasses + Eyes */}
+            {/* Antenna + Beret Cap */}
+            <line x1="60" y1="12" x2="60" y2="27" stroke="#4f46e5" strokeWidth="3.5" strokeLinecap="round" />
+            <circle cx="60" cy="10" r="5.2" fill={mood === 'alarm' ? '#f59e0b' : '#34d399'} />
+            <path d="M27 37 Q60 15 93 37 Q60 32 27 37 Z" fill="#1e1b4b" />
+
+            {/* Cute Rounded Head */}
+            <rect x="25" y="28" width="70" height="44" rx="21" fill="url(#stSkin3D)" stroke="#4f46e5" strokeWidth="3" />
+            <path d="M40 33 Q60 29 80 33" fill="none" stroke="#ffffff" strokeWidth="2.8" strokeLinecap="round" opacity="0.9" />
+
+            {/* Rosy Cheeks */}
+            <ellipse cx="36" cy="58" rx="6" ry="3.4" fill="#fb7185" opacity={mood === 'happy' || mood === 'poke' ? '0.95' : '0.6'} />
+            <ellipse cx="84" cy="58" rx="6" ry="3.4" fill="#fb7185" opacity={mood === 'happy' || mood === 'poke' ? '0.95' : '0.6'} />
+
+            {/* Cute Glasses + Expressive Eyes */}
             <g transform={`translate(${gx * 0.55}, ${gy * 0.4})`}>
-              {/* Lenses */}
-              <rect x="32" y="40" width="24" height="19" rx="7" fill="url(#stGlassGrad)" stroke="#e0e7ff" strokeWidth="2.4" />
-              <rect x="64" y="40" width="24" height="19" rx="7" fill="url(#stGlassGrad)" stroke="#e0e7ff" strokeWidth="2.4" />
-              <line x1="56" y1="49" x2="64" y2="49" stroke="#e0e7ff" strokeWidth="2.8" />
+              <rect x="32" y="38" width="24" height="18" rx="8.5" fill="url(#stLens3D)" stroke="#1e1b4b" strokeWidth="2.8" />
+              <rect x="64" y="38" width="24" height="18" rx="8.5" fill="url(#stLens3D)" stroke="#1e1b4b" strokeWidth="2.8" />
+              <line x1="56" y1="47" x2="64" y2="47" stroke="#1e1b4b" strokeWidth="2.8" />
 
               {mood === 'happy' || mood === 'poke' ? (
                 <>
-                  <path d="M38 52 Q44 43 50 52" fill="none" stroke="#34d399" strokeWidth="3.4" strokeLinecap="round" />
-                  <path d="M70 52 Q76 43 82 52" fill="none" stroke="#34d399" strokeWidth="3.4" strokeLinecap="round" />
+                  <path d="M38 50 Q44 42 50 50" fill="none" stroke="#0f172a" strokeWidth="3.2" strokeLinecap="round" />
+                  <path d="M70 50 Q76 42 82 50" fill="none" stroke="#0f172a" strokeWidth="3.2" strokeLinecap="round" />
                 </>
               ) : mood === 'alarm' ? (
                 <>
-                  <circle cx="44" cy="49.5" r="5.5" fill="#fbbf24" />
-                  <circle cx="76" cy="49.5" r="5.5" fill="#fbbf24" />
-                  <circle cx="44" cy="49.5" r="2.2" fill="#0f172a" />
-                  <circle cx="76" cy="49.5" r="2.2" fill="#0f172a" />
-                </>
-              ) : mood === 'focused' ? (
-                <>
-                  <rect x="38" y="47" width="12" height="4.5" rx="2.2" fill="#60a5fa" />
-                  <rect x="70" y="47" width="12" height="4.5" rx="2.2" fill="#60a5fa" />
+                  <circle cx="44" cy="47.5" r="5.2" fill="#f59e0b" />
+                  <circle cx="76" cy="47.5" r="5.2" fill="#f59e0b" />
+                  <circle cx="44" cy="47.5" r="2" fill="#0f172a" />
+                  <circle cx="76" cy="47.5" r="2" fill="#0f172a" />
                 </>
               ) : (
                 <>
-                  <circle cx={44 + gx * 0.65} cy={49.5 + gy * 0.65} r="4.6" fill="#38bdf8" />
-                  <circle cx={76 + gx * 0.65} cy={49.5 + gy * 0.65} r="4.6" fill="#38bdf8" />
-                  <circle cx={45.8 + gx * 0.65} cy={47.5 + gy * 0.65} r="1.8" fill="#ffffff" />
-                  <circle cx={77.8 + gx * 0.65} cy={47.5 + gy * 0.65} r="1.8" fill="#ffffff" />
+                  <circle cx={44 + gx * 0.65} cy={47.5 + gy * 0.65} r="4.8" fill="#0f172a" />
+                  <circle cx={76 + gx * 0.65} cy={47.5 + gy * 0.65} r="4.8" fill="#0f172a" />
+                  <circle cx={45.9 + gx * 0.65} cy={45.4 + gy * 0.65} r="2.1" fill="#ffffff" />
+                  <circle cx={77.9 + gx * 0.65} cy={45.4 + gy * 0.65} r="2.1" fill="#ffffff" />
                 </>
               )}
             </g>
 
-            {/* LED Mouth */}
+            {/* Cute Mouth */}
             {mood === 'alarm' ? (
-              <circle cx="60" cy="64" r="4" fill="#fbbf24" />
+              <circle cx="60" cy="63" r="4" fill="#f59e0b" />
             ) : mood === 'nudging' ? (
-              <path d="M53 64.5 Q60 61 67 64.5" fill="none" stroke="#f59e0b" strokeWidth="2.6" strokeLinecap="round" />
+              <path d="M54 63.5 Q60 60.5 66 63.5" fill="none" stroke="#e11d48" strokeWidth="2.6" strokeLinecap="round" />
             ) : (
-              <path d="M52 62.5 Q60 67.5 68 62.5" fill="none" stroke="#a5f3fc" strokeWidth="2.6" strokeLinecap="round" />
+              <path d="M53 61.5 Q60 67.5 67 61.5" fill="none" stroke="#e11d48" strokeWidth="2.7" strokeLinecap="round" />
             )}
           </svg>
         </button>
@@ -793,7 +796,7 @@ function SplashScreen({ onFinish, t, gaze }) {
   }, [onFinish]);
 
   function handleSkip() {
-    playUiSound('chirp');
+    playUiSound('tap');
     setFadingOut(true);
     window.setTimeout(() => onFinish(), 250);
   }
@@ -840,7 +843,7 @@ function LanguagePickerModal({ onSelect, gaze }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
       <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl ring-1 ring-slate-200">
         <div className="mx-auto mb-2 flex justify-center">
-          <RobotBuddy mood="wave" gaze={gaze} size={94} />
+          <RobotBuddy mood="wave" gaze={gaze} size={96} />
         </div>
         <h2 className="text-xl font-bold text-slate-900">اختر اللغة · Choose Language</h2>
         <p className="mt-1.5 text-xs text-slate-500">
@@ -849,14 +852,14 @@ function LanguagePickerModal({ onSelect, gaze }) {
         <div className="mt-5 grid grid-cols-2 gap-3">
           <button
             type="button"
-            onClick={() => { playUiSound('chirp'); onSelect('ar'); }}
+            onClick={() => onSelect('ar')}
             className="rounded-2xl bg-indigo-600 px-4 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-700"
           >
             العربية
           </button>
           <button
             type="button"
-            onClick={() => { playUiSound('chirp'); onSelect('en'); }}
+            onClick={() => onSelect('en')}
             className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-bold text-slate-800 hover:bg-slate-100"
           >
             English
@@ -884,7 +887,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
   }, [pickerMode]);
 
   function handleSelectDay(dateKey) {
-    playUiSound('click');
     onSelectDate(dateKey);
     onClose();
   }
@@ -896,7 +898,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => { playUiSound('click'); setPickerMode((m) => (m === 'month' ? 'days' : 'month')); }}
+              onClick={() => setPickerMode((m) => (m === 'month' ? 'days' : 'month'))}
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold ${pickerMode === 'month' ? 'bg-indigo-600 text-white' : 'text-slate-900 hover:bg-indigo-50'}`}
             >
               <span>{t.months[viewMonth]}</span>
@@ -904,7 +906,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
             </button>
             <button
               type="button"
-              onClick={() => { playUiSound('click'); setPickerMode((m) => (m === 'year' ? 'days' : 'year')); }}
+              onClick={() => setPickerMode((m) => (m === 'year' ? 'days' : 'year'))}
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold ${pickerMode === 'year' ? 'bg-indigo-600 text-white' : 'text-slate-900 hover:bg-indigo-50'}`}
             >
               <span>{viewYear}</span>
@@ -915,7 +917,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
             <button
               type="button"
               onClick={() => {
-                playUiSound('click');
                 setPickerMode('days');
                 if (viewMonth === 0) { setViewYear((y) => y - 1); setViewMonth(11); } else setViewMonth((m) => m - 1);
               }}
@@ -926,7 +927,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
             <button
               type="button"
               onClick={() => {
-                playUiSound('click');
                 setPickerMode('days');
                 if (viewMonth === 11) { setViewYear((y) => y + 1); setViewMonth(0); } else setViewMonth((m) => m + 1);
               }}
@@ -934,7 +934,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
             >
               <ChevronRight className="h-4 w-4" />
             </button>
-            <button type="button" onClick={() => { playUiSound('click'); onClose(); }} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100">
+            <button type="button" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -948,7 +948,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
                   key={name}
                   ref={idx === viewMonth ? activeItemRef : null}
                   type="button"
-                  onClick={() => { playUiSound('click'); setViewMonth(idx); setPickerMode('days'); }}
+                  onClick={() => { setViewMonth(idx); setPickerMode('days'); }}
                   className={`rounded-xl px-4 py-2.5 text-sm font-medium ${idx === viewMonth ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-white'}`}
                 >
                   {name}
@@ -966,7 +966,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
                   key={year}
                   ref={year === viewYear ? activeItemRef : null}
                   type="button"
-                  onClick={() => { playUiSound('click'); setViewYear(year); setPickerMode('days'); }}
+                  onClick={() => { setViewYear(year); setPickerMode('days'); }}
                   className={`rounded-xl px-4 py-2.5 text-sm font-medium ${year === viewYear ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-white'}`}
                 >
                   {year}
@@ -1061,7 +1061,7 @@ function TodoForm({ onAdd, selectedDate, todayKey, selectedDateLabel, t }) {
         />
         <button
           type="button"
-          onClick={() => { playUiSound('click'); setShowTimerOptions((p) => !p); }}
+          onClick={() => setShowTimerOptions((p) => !p)}
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-3 text-xs font-medium shadow-sm ${
             configuredSeconds || showTimerOptions ? 'border-indigo-200 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600'
           }`}
@@ -1086,7 +1086,6 @@ function TodoForm({ onAdd, selectedDate, todayKey, selectedDateLabel, t }) {
               key={preset.label}
               type="button"
               onClick={() => {
-                playUiSound('click');
                 const h = Math.floor(preset.minutes / 60);
                 const m = preset.minutes % 60;
                 setHours(h > 0 ? String(h) : '');
@@ -1131,7 +1130,7 @@ function InsertBetweenForm({ orderNumber, onInsert, onCancel, t }) {
     >
       <div className="flex items-center justify-between text-xs font-semibold text-indigo-800">
         <span>{t.insertAfter}{orderNumber}</span>
-        <button type="button" onClick={() => { playUiSound('click'); onCancel(); }} className="rounded p-0.5 text-indigo-500 hover:bg-indigo-100">
+        <button type="button" onClick={onCancel} className="rounded p-0.5 text-indigo-500 hover:bg-indigo-100">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -1159,7 +1158,6 @@ function InsertBetweenForm({ orderNumber, onInsert, onCancel, t }) {
             key={preset.label}
             type="button"
             onClick={() => {
-              playUiSound('click');
               const h = Math.floor(preset.minutes / 60);
               const m = preset.minutes % 60;
               setHours(h > 0 ? String(h) : '');
@@ -1189,7 +1187,7 @@ function FilterBar({ activeFilter, onSelectFilter, counts, onClearCompleted, t }
           <button
             key={f.id}
             type="button"
-            onClick={() => { playUiSound('click'); onSelectFilter(f.id); }}
+            onClick={() => onSelectFilter(f.id)}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${activeFilter === f.id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
           >
             <span>{t[f.key]}</span>
@@ -1198,7 +1196,7 @@ function FilterBar({ activeFilter, onSelectFilter, counts, onClearCompleted, t }
         ))}
       </div>
       {counts.completed > 0 && (
-        <button type="button" onClick={() => { playUiSound('click'); onClearCompleted(); }} className="text-xs font-medium text-slate-500 hover:text-rose-600">
+        <button type="button" onClick={onClearCompleted} className="text-xs font-medium text-slate-500 hover:text-rose-600">
           {t.clearCompleted} ({counts.completed})
         </button>
       )}
@@ -1256,7 +1254,6 @@ function TodoItem({
   const isPartiallyUsed = hasTimer && remaining < task.durationSeconds;
 
   function startEditing() {
-    playUiSound('click');
     const split = splitSecondsToInputs(task.durationSeconds);
     setDraftText(task.text);
     setDraftHours(split.hours);
@@ -1269,14 +1266,13 @@ function TodoItem({
     e.preventDefault();
     const trimmed = draftText.trim();
     if (!trimmed) { setIsEditing(false); return; }
-    playUiSound('add');
     onEdit(task.id, trimmed, inputsToSeconds(draftHours, draftMinutes));
     setIsEditing(false);
   }
 
   return (
     <div
-      className={`rounded-2xl border bg-white p-3 shadow-sm sm:px-4 ${
+      className={`relative z-30 rounded-2xl border bg-white p-3 shadow-sm sm:px-4 ${
         isRunning
           ? 'border-indigo-300 ring-2 ring-indigo-100'
           : isFinishedTimer
@@ -1293,7 +1289,7 @@ function TodoItem({
             <div className="mt-1 flex flex-col">
               <button
                 type="button"
-                onClick={() => { playUiSound('click'); onMoveUp(task.id); }}
+                onClick={() => onMoveUp(task.id)}
                 disabled={!canMoveUp}
                 aria-label="Move task up"
                 className="rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-25"
@@ -1302,7 +1298,7 @@ function TodoItem({
               </button>
               <button
                 type="button"
-                onClick={() => { playUiSound('click'); onMoveDown(task.id); }}
+                onClick={() => onMoveDown(task.id)}
                 disabled={!canMoveDown}
                 aria-label="Move task down"
                 className="-mt-0.5 rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-25"
@@ -1334,7 +1330,7 @@ function TodoItem({
                   <span>m</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button type="button" onClick={() => { playUiSound('click'); setIsEditing(false); }} className="rounded-lg px-2.5 py-1 text-xs text-slate-500">{t.cancel}</button>
+                  <button type="button" onClick={() => setIsEditing(false)} className="rounded-lg px-2.5 py-1 text-xs text-slate-500">{t.cancel}</button>
                   <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white"><Check className="h-3.5 w-3.5" />{t.save}</button>
                 </div>
               </div>
@@ -1346,7 +1342,7 @@ function TodoItem({
                 <div className="flex shrink-0 items-center gap-0.5">
                   <button
                     type="button"
-                    onClick={() => { playUiSound('click'); onToggleInsertAfter(task.id); }}
+                    onClick={() => onToggleInsertAfter(task.id)}
                     title={t.insert}
                     aria-label="Insert new task below"
                     className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${isInsertingAfter ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400 hover:bg-indigo-50 hover:text-indigo-600'}`}
@@ -1354,10 +1350,10 @@ function TodoItem({
                     <ListPlus className="h-4 w-4" />
                   </button>
                   {!hasTimer && !task.completed && (
-                    <button type="button" onClick={() => { playUiSound('click'); setShowQuickTimer((p) => !p); }} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Timer className="h-4 w-4" /></button>
+                    <button type="button" onClick={() => setShowQuickTimer((p) => !p)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Timer className="h-4 w-4" /></button>
                   )}
                   <button type="button" onClick={startEditing} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Pencil className="h-4 w-4" /></button>
-                  <button type="button" onClick={() => { playUiSound('click'); onDelete(task.id); }} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => onDelete(task.id)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
 
@@ -1373,7 +1369,7 @@ function TodoItem({
                     </button>
                   )}
                   {isPartiallyUsed && (
-                    <button type="button" onClick={() => { playUiSound('timer'); onResetTimer(task.id); }} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500">
+                    <button type="button" onClick={() => onResetTimer(task.id)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500">
                       <RotateCcw className="h-3 w-3" /><span>{t.reset}</span>
                     </button>
                   )}
@@ -1386,11 +1382,11 @@ function TodoItem({
               {showQuickTimer && !hasTimer && !task.completed && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 p-2">
                   {TIMER_PRESETS_MINUTES.map((preset) => (
-                    <button key={preset.label} type="button" onClick={() => { playUiSound('timer'); onSetTimer(task.id, preset.minutes * 60); setShowQuickTimer(false); }} className="rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+                    <button key={preset.label} type="button" onClick={() => { onSetTimer(task.id, preset.minutes * 60); setShowQuickTimer(false); }} className="rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
                       {preset.label}
                     </button>
                   ))}
-                  <button type="button" onClick={() => { playUiSound('click'); setShowQuickTimer(false); }} className="ms-auto text-[11px] text-slate-400">{t.close}</button>
+                  <button type="button" onClick={() => setShowQuickTimer(false)} className="ms-auto text-[11px] text-slate-400">{t.close}</button>
                 </div>
               )}
             </>
@@ -1429,8 +1425,10 @@ export default function App() {
 
   const [robotGaze, setRobotGaze] = useState({ x: 0, y: 0 });
   const [robotReaction, setRobotReaction] = useState(null);
-  const [robotWaypointIdx, setRobotWaypointIdx] = useState(0);
+  const [robotSpotIdx, setRobotSpotIdx] = useState(0);
+  const [robotRunning, setRobotRunning] = useState(false);
   const reactionTimeoutRef = useRef(null);
+  const runTimeoutRef = useRef(null);
   const lastMoveTimeRef = useRef(0);
 
   const tasksRef = useRef(tasks);
@@ -1447,16 +1445,26 @@ export default function App() {
     }, durationMs);
   }
 
+  function runToNextSpot() {
+    setRobotRunning(true);
+    setRobotSpotIdx((idx) => (idx + 1) % ROBOT_SPOTS.length);
+    if (runTimeoutRef.current) window.clearTimeout(runTimeoutRef.current);
+    runTimeoutRef.current = window.setTimeout(() => {
+      setRobotRunning(false);
+    }, 1300);
+  }
+
   useEffect(() => {
     return () => {
       if (reactionTimeoutRef.current) window.clearTimeout(reactionTimeoutRef.current);
+      if (runTimeoutRef.current) window.clearTimeout(runTimeoutRef.current);
     };
   }, []);
 
   useEffect(() => {
     const roamInterval = window.setInterval(() => {
-      setRobotWaypointIdx((idx) => (idx + 1) % ROBOT_WAYPOINTS.length);
-    }, 4800);
+      runToNextSpot();
+    }, 5200);
     return () => window.clearInterval(roamInterval);
   }, []);
 
@@ -1475,7 +1483,7 @@ export default function App() {
 
     function onPointerMove(e) {
       const now = Date.now();
-      if (now - lastMoveTimeRef.current < 75) return;
+      if (now - lastMoveTimeRef.current < 80) return;
       lastMoveTimeRef.current = now;
       updateGaze(e.clientX, e.clientY);
     }
@@ -1620,7 +1628,6 @@ export default function App() {
   }, [activeTaskId, activeEndTime, lastFocusedTaskId]);
 
   async function handleEnableNotifications() {
-    playUiSound('click');
     try { unlockAlarmAudio(); } catch {}
     const native = getNativePlugins();
     if (native && native.CountdownNotification && native.CountdownNotification.requestNotificationPermission) {
@@ -1663,7 +1670,7 @@ export default function App() {
       durationSeconds: durationSeconds ?? null,
       remainingSeconds: durationSeconds ?? null,
     }]);
-    triggerRobotReaction('happy', 1900, 'add');
+    triggerRobotReaction('happy', 1900, 'tap');
   }
 
   function handleInsertAfterTask(afterTaskId, text, durationSeconds) {
@@ -1684,7 +1691,7 @@ export default function App() {
       return next;
     });
     setInsertAfterId(null);
-    triggerRobotReaction('happy', 1900, 'add');
+    triggerRobotReaction('happy', 1900, 'tap');
   }
 
   function findNextIncompleteTask(currentTasks, dateKey, afterTaskId) {
@@ -1698,15 +1705,13 @@ export default function App() {
     const willComplete = !target.completed;
     setTasks((prev) => prev.map((tItem) => (tItem.id === id ? { ...tItem, completed: willComplete } : tItem)));
     if (willComplete) {
-      triggerRobotReaction('happy', 2200, 'complete');
+      triggerRobotReaction('happy', 2200, 'done');
       stopFinishAlarm();
       if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
       if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
       if (finishedBannerText === target.text) setFinishedBannerText(null);
       const nextTask = findNextIncompleteTask(tasks, target.date, id);
       setNextPromptTaskId(nextTask ? nextTask.id : null);
-    } else {
-      playUiSound('click');
     }
   }
 
@@ -1773,7 +1778,7 @@ export default function App() {
     const target = tasks.find((tItem) => tItem.id === id);
     if (!target || target.durationSeconds === null) return;
     if (activeTaskId === id) {
-      playUiSound('timer');
+      playUiSound('tap');
       const pausedRemaining = activeEndTime ? Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000)) : target.remainingSeconds;
       setTasks((prev) => prev.map((tItem) => (tItem.id === id ? { ...tItem, remainingSeconds: pausedRemaining } : tItem)));
       setActiveTaskId(null); setActiveEndTime(null);
@@ -1788,7 +1793,7 @@ export default function App() {
       setActiveTaskId(id); setActiveEndTime(nextEnd); setLastFocusedTaskId(id);
       try { saveTimerEnd(durationMs); } catch {}
       startLiveTimerAlert(target.text, nextEnd, secondsToRun, t);
-      triggerRobotReaction('focused', 2200, 'timer');
+      triggerRobotReaction('focused', 2200, 'tap');
     }
   }
 
@@ -1814,7 +1819,7 @@ export default function App() {
     setTasks((prev) => prev.map((tItem) => (tItem.id === taskId ? { ...tItem, completed: true } : tItem)));
     setActiveTaskId(null); setActiveEndTime(null); setLastFocusedTaskId(null); setFinishedBannerText(null);
     stopLiveTimerAlert();
-    triggerRobotReaction('happy', 2200, 'complete');
+    triggerRobotReaction('happy', 2200, 'done');
     if (nextTask && nextTask.durationSeconds !== null) {
       const nextSeconds = nextTask.remainingSeconds === 0 ? nextTask.durationSeconds : nextTask.remainingSeconds;
       const durationMs = nextSeconds * 1000;
@@ -1831,7 +1836,7 @@ export default function App() {
     setTasks((prev) => prev.map((tItem) => (!tItem.completed && tItem.date < todayKey ? { ...tItem, date: todayKey } : tItem)));
     setSelectedDate(todayKey);
     setReminderDismissed(true);
-    triggerRobotReaction('happy', 2000, 'complete');
+    triggerRobotReaction('happy', 2000, 'done');
   }
 
   const tasksByDate = tasks.reduce((acc, tItem) => {
@@ -1858,6 +1863,7 @@ export default function App() {
   const selectedDateLabel = formatDateHeading(selectedDate, t);
   const headerTitle = t.dir === 'rtl' ? `${t.goalsLabel} ${selectedDateLabel}` : `${selectedDateLabel}'s ${t.goalsLabel}`;
 
+  const currentSpot = ROBOT_SPOTS[robotSpotIdx];
   const baseRobotMood = finishedBannerText
     ? 'alarm'
     : activeTaskId
@@ -1889,10 +1895,10 @@ export default function App() {
       }}
       className="min-h-dvh w-full select-none bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 px-4 py-6 font-sans text-slate-900 sm:py-10"
     >
-      <div className="mx-auto max-w-2xl">
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="relative z-30 mx-auto max-w-2xl">
+        <header className="relative z-30 mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3">
-            <button type="button" onClick={() => { playUiSound('click'); setIsCalendarOpen(true); }} className="relative inline-flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200/80">
+            <button type="button" onClick={() => setIsCalendarOpen(true)} className="relative inline-flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200/80">
               <Calendar className="h-4 w-4 text-indigo-600" />
               <span>{formatShortDate(selectedDate, t)}</span>
               {overdueTasks.length > 0 && (
@@ -1940,9 +1946,9 @@ export default function App() {
               </button>
             )}
             <div className="flex items-center gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200/70" dir="ltr">
-              <button type="button" onClick={() => { playUiSound('click'); setSelectedDate((d) => shiftDateKey(d, -1)); }} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronLeft className="h-4 w-4" /></button>
-              <button type="button" onClick={() => { playUiSound('click'); setSelectedDate(todayKey); }} className={`rounded-lg px-2 py-1 text-xs font-medium ${selectedDate === todayKey ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600'}`}>{t.today}</button>
-              <button type="button" onClick={() => { playUiSound('click'); setSelectedDate((d) => shiftDateKey(d, 1)); }} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronRight className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronLeft className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setSelectedDate(todayKey)} className={`rounded-lg px-2 py-1 text-xs font-medium ${selectedDate === todayKey ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600'}`}>{t.today}</button>
+              <button type="button" onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronRight className="h-4 w-4" /></button>
             </div>
           </div>
         </header>
@@ -1956,9 +1962,9 @@ export default function App() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              {earliestOverdueDate && <button type="button" onClick={() => { playUiSound('click'); setSelectedDate(earliestOverdueDate); }} className="rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">{t.review}</button>}
+              {earliestOverdueDate && <button type="button" onClick={() => setSelectedDate(earliestOverdueDate)} className="rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">{t.review}</button>}
               <button type="button" onClick={handleMoveOverdueToToday} className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-medium text-white">{t.moveToToday}</button>
-              <button type="button" onClick={() => { playUiSound('click'); setReminderDismissed(true); }} className="rounded-lg p-1 text-amber-600"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setReminderDismissed(true)} className="rounded-lg p-1 text-amber-600"><X className="h-4 w-4" /></button>
             </div>
           </div>
         )}
@@ -1970,7 +1976,7 @@ export default function App() {
             </p>
             <button
               type="button"
-              onClick={() => { playUiSound('click'); setFinishedBannerText(null); stopFinishAlarm(); }}
+              onClick={() => { setFinishedBannerText(null); stopFinishAlarm(); }}
               className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white"
             >
               {t.stopAlarm}
@@ -1978,7 +1984,7 @@ export default function App() {
           </div>
         )}
 
-        <main className="space-y-5 rounded-3xl bg-white/85 p-4 shadow-lg shadow-slate-200/50 ring-1 ring-slate-200/60 backdrop-blur sm:p-6">
+        <main className="relative z-30 space-y-5 rounded-3xl bg-white/95 p-4 shadow-lg shadow-slate-200/50 ring-1 ring-slate-200/60 backdrop-blur sm:p-6">
           {showFocusBanner && (
             <ActiveFocusBanner
               task={focusTask}
@@ -2007,10 +2013,10 @@ export default function App() {
                     setActiveTaskId(nextPromptTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextPromptTask.id); setNextPromptTaskId(null);
                     try { saveTimerEnd(durationMs); } catch {}
                     startLiveTimerAlert(nextPromptTask.text, nextEnd, 1800, t);
-                    triggerRobotReaction('focused', 2200, 'timer');
+                    triggerRobotReaction('focused', 2200, 'tap');
                   }} className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white">{t.start30m}</button>
                 )}
-                <button type="button" onClick={() => { playUiSound('click'); setNextPromptTaskId(null); }} className="rounded-lg p-1 text-indigo-400"><X className="h-4 w-4" /></button>
+                <button type="button" onClick={() => setNextPromptTaskId(null)} className="rounded-lg p-1 text-indigo-400"><X className="h-4 w-4" /></button>
               </div>
             </div>
           )}
@@ -2074,23 +2080,25 @@ export default function App() {
           )}
         </main>
 
-        <footer className="mt-4 flex flex-wrap items-center justify-center gap-2 text-center text-xs text-slate-400">
+        <footer className="relative z-30 mt-4 flex flex-wrap items-center justify-center gap-2 text-center text-xs text-slate-400">
           <span>{t.footerSaved}</span>
-          <button type="button" onClick={() => { playUiSound('click'); setShowSplash(true); }} className="font-medium text-indigo-500 underline">{t.replayIntro}</button>
+          <button type="button" onClick={() => setShowSplash(true)} className="font-medium text-indigo-500 underline">{t.replayIntro}</button>
         </footer>
       </div>
 
       {!showSplash && !showLanguagePicker && (
         <RobotBuddy
           floating
-          position={ROBOT_WAYPOINTS[robotWaypointIdx]}
+          position={currentSpot}
+          isRunning={robotRunning}
+          isHiding={currentSpot.hiding}
           mood={currentRobotMood}
           gaze={robotGaze}
           bubbleText={bubbleText}
-          size={84}
+          size={86}
           onPoke={() => {
             triggerRobotReaction('poke', 1900, 'chirp');
-            setRobotWaypointIdx((idx) => (idx + 1) % ROBOT_WAYPOINTS.length);
+            runToNextSpot();
           }}
         />
       )}
