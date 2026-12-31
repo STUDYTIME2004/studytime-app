@@ -18,6 +18,7 @@ import {
   BellRing,
   ArrowRight,
   ClipboardList,
+  GripVertical,
 } from 'lucide-react';
 
 const STORAGE_KEY = 'react-lesson-todos-v2';
@@ -648,7 +649,9 @@ function ActiveFocusBanner({ task, isRunning, hasNextTask, onToggleTimer, onFini
 
 function TodoItem({
   task, orderNumber, canMoveUp, canMoveDown, isRunning,
+  isDragging, isDragOver, dragOffsetY,
   onToggle, onEdit, onDelete, onMoveUp, onMoveDown, onStartPause, onResetTimer, onSetTimer,
+  onHoldStart,
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [draftText, setDraftText] = useState(task.text);
@@ -680,16 +683,44 @@ function TodoItem({
   }
 
   return (
-    <li className={`rounded-2xl border bg-white p-3 shadow-sm sm:px-4 ${isRunning ? 'border-indigo-300 ring-2 ring-indigo-100' : isFinishedTimer ? 'border-amber-300 bg-amber-50/30' : 'border-slate-100'}`}>
+    <li
+      data-task-id={task.id}
+      style={isDragging ? { transform: `translateY(${dragOffsetY}px) scale(1.03)` } : undefined}
+      className={`rounded-2xl border bg-white p-3 transition sm:px-4 ${
+        isDragging
+          ? 'relative z-30 border-indigo-500 shadow-2xl ring-2 ring-indigo-300'
+          : isDragOver
+            ? 'border-indigo-400 bg-indigo-50/40 shadow-md'
+            : isRunning
+              ? 'border-indigo-300 shadow-sm ring-2 ring-indigo-100'
+              : isFinishedTimer
+                ? 'border-amber-300 bg-amber-50/30 shadow-sm'
+                : 'border-slate-100 shadow-sm'
+      }`}
+    >
       <div className="flex items-start gap-2.5 sm:gap-3">
         <div className="flex shrink-0 flex-col items-center pt-0.5">
-          <span className={`flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold ${isRunning ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
-            {orderNumber}
+          <button
+            type="button"
+            onPointerDown={(e) => onHoldStart(e, task.id)}
+            title="Press and hold, then slide to reorder"
+            aria-label={`Hold and drag to reorder "${task.text}"`}
+            style={{ touchAction: isDragging ? 'none' : 'pan-y' }}
+            className={`flex h-7 w-7 cursor-grab items-center justify-center rounded-lg transition active:cursor-grabbing ${
+              isDragging
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
+            }`}
+          >
+            <GripVertical className="h-3.5 w-3.5" />
+          </button>
+          <span className={`mt-1 flex h-4 w-5 items-center justify-center rounded text-[10px] font-semibold ${isRunning ? 'text-indigo-600' : 'text-slate-400'}`}>
+            #{orderNumber}
           </span>
           {(canMoveUp || canMoveDown) && (
-            <div className="mt-1 flex flex-col">
-              <button type="button" onClick={() => onMoveUp(task.id)} disabled={!canMoveUp} className="text-slate-300 disabled:opacity-25"><ChevronUp className="h-3.5 w-3.5" /></button>
-              <button type="button" onClick={() => onMoveDown(task.id)} disabled={!canMoveDown} className="-mt-1 text-slate-300 disabled:opacity-25"><ChevronDown className="h-3.5 w-3.5" /></button>
+            <div className="mt-0.5 flex flex-row gap-0.5">
+              <button type="button" onClick={() => onMoveUp(task.id)} disabled={!canMoveUp} className="text-slate-300 hover:text-indigo-600 disabled:opacity-25"><ChevronUp className="h-3.5 w-3.5" /></button>
+              <button type="button" onClick={() => onMoveDown(task.id)} disabled={!canMoveDown} className="text-slate-300 hover:text-indigo-600 disabled:opacity-25"><ChevronDown className="h-3.5 w-3.5" /></button>
             </div>
           )}
         </div>
@@ -787,6 +818,15 @@ export default function App() {
     try { return typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'; } catch { return 'unsupported'; }
   });
 
+  const listRef = useRef(null);
+  const holdTimerRef = useRef(null);
+  const dragStateRef = useRef(null);
+  const [dragState, setDragState] = useState({
+    draggingId: null,
+    overId: null,
+    offsetY: 0,
+  });
+
   useEffect(() => {
     const native = getNativePlugins();
     if (!native || !native.LocalNotifications) return;
@@ -854,6 +894,94 @@ export default function App() {
       window.removeEventListener('focus', syncRemainingTime);
     };
   }, [activeTaskId, activeEndTime]);
+
+  function reorderDayTasks(sourceId, targetId) {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    setTasks((prevTasks) => {
+      const dayIndices = [];
+      prevTasks.forEach((t, idx) => { if (t.date === selectedDate) dayIndices.push(idx); });
+      const fromPos = dayIndices.findIndex((idx) => prevTasks[idx].id === sourceId);
+      const toPos = dayIndices.findIndex((idx) => prevTasks[idx].id === targetId);
+      if (fromPos === -1 || toPos === -1) return prevTasks;
+
+      const dayItems = dayIndices.map((idx) => prevTasks[idx]);
+      const [moved] = dayItems.splice(fromPos, 1);
+      dayItems.splice(toPos, 0, moved);
+
+      const next = [...prevTasks];
+      dayIndices.forEach((idx, i) => { next[idx] = dayItems[i]; });
+      return next;
+    });
+  }
+
+  function handleHoldStart(e, taskId) {
+    if (e.button !== undefined && e.button !== 0) return;
+    const startY = e.clientY;
+    const pointerId = e.pointerId;
+
+    window.clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = window.setTimeout(() => {
+      dragStateRef.current = {
+        draggingId: taskId,
+        overId: taskId,
+        startY,
+        pointerId,
+      };
+      setDragState({ draggingId: taskId, overId: taskId, offsetY: 0 });
+      if (navigator.vibrate) {
+        try { navigator.vibrate(25); } catch {}
+      }
+
+      const onMove = (moveEvent) => {
+        const current = dragStateRef.current;
+        if (!current) return;
+        const deltaY = moveEvent.clientY - current.startY;
+        let hoveredId = current.draggingId;
+
+        if (listRef.current) {
+          const items = Array.from(listRef.current.querySelectorAll('li[data-task-id]'));
+          for (const el of items) {
+            const rect = el.getBoundingClientRect();
+            if (moveEvent.clientY >= rect.top && moveEvent.clientY <= rect.bottom) {
+              hoveredId = el.getAttribute('data-task-id');
+              break;
+            }
+          }
+        }
+
+        current.overId = hoveredId;
+        setDragState({
+          draggingId: current.draggingId,
+          overId: hoveredId,
+          offsetY: deltaY,
+        });
+      };
+
+      const cleanup = () => {
+        const current = dragStateRef.current;
+        dragStateRef.current = null;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', cleanup);
+        window.removeEventListener('pointercancel', cleanup);
+        if (current && current.draggingId && current.overId && current.draggingId !== current.overId) {
+          reorderDayTasks(current.draggingId, current.overId);
+        }
+        setDragState({ draggingId: null, overId: null, offsetY: 0 });
+      };
+
+      window.addEventListener('pointermove', onMove, { passive: true });
+      window.addEventListener('pointerup', cleanup);
+      window.addEventListener('pointercancel', cleanup);
+    }, 350);
+
+    const cancelHold = () => {
+      window.clearTimeout(holdTimerRef.current);
+      window.removeEventListener('pointerup', cancelHold);
+      window.removeEventListener('pointercancel', cancelHold);
+    };
+    window.addEventListener('pointerup', cancelHold);
+    window.addEventListener('pointercancel', cancelHold);
+  }
 
   async function handleEnableNotifications() {
     const native = getNativePlugins();
@@ -1144,9 +1272,11 @@ export default function App() {
           <FilterBar activeFilter={filter} onSelectFilter={setFilter} counts={counts} onClearCompleted={handleClearCompleted} />
 
           {filteredTasks.length > 0 ? (
-            <ul className="space-y-2.5">
+            <ul ref={listRef} className="space-y-2.5">
               {filteredTasks.map((task) => {
                 const dayOrderIndex = dayTasks.findIndex((t) => t.id === task.id);
+                const isDragging = dragState.draggingId === task.id;
+                const isDragOver = Boolean(dragState.draggingId) && dragState.overId === task.id && !isDragging;
                 return (
                   <TodoItem
                     key={task.id}
@@ -1155,6 +1285,9 @@ export default function App() {
                     canMoveUp={dayOrderIndex > 0}
                     canMoveDown={dayOrderIndex < dayTasks.length - 1}
                     isRunning={activeTaskId === task.id}
+                    isDragging={isDragging}
+                    isDragOver={isDragOver}
+                    dragOffsetY={isDragging ? dragState.offsetY : 0}
                     onToggle={handleToggleTask}
                     onEdit={handleEditTask}
                     onDelete={handleDeleteTask}
@@ -1163,6 +1296,7 @@ export default function App() {
                     onStartPause={handleStartPause}
                     onResetTimer={handleResetTimer}
                     onSetTimer={handleSetTimer}
+                    onHoldStart={handleHoldStart}
                   />
                 );
               })}
