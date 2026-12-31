@@ -41,10 +41,6 @@ const COPY = {
     splashGift: 'Study Time Gift For UOKCOM',
     openApp: 'Open App',
     tapContinue: 'Tap anywhere to continue',
-    chooseLangTitle: 'Choose Language',
-    chooseLangSub: 'Select your preferred interface language for StudyTime.',
-    arabic: 'العربية',
-    english: 'English',
     all: 'All',
     active: 'Active',
     completed: 'Completed',
@@ -55,7 +51,7 @@ const COPY = {
     noGoalsYet: 'No goals yet',
     left: 'left',
     done: 'done',
-    goalsSuffix: "'s Goals",
+    goalsLabel: 'Goals',
     addGoalPlaceholder: 'Add a goal for',
     timer: 'Timer',
     add: 'Add',
@@ -116,10 +112,6 @@ const COPY = {
     splashGift: 'هدية StudyTime لطلاب كلية طب كربلاء',
     openApp: 'دخول التطبيق',
     tapContinue: 'اضغط في أي مكان للمتابعة',
-    chooseLangTitle: 'اختر اللغة',
-    chooseLangSub: 'اختر لغة واجهة StudyTime المناسبة لك.',
-    arabic: 'العربية',
-    english: 'English',
     all: 'الكل',
     active: 'النشطة',
     completed: 'المكتملة',
@@ -130,7 +122,7 @@ const COPY = {
     noGoalsYet: 'لا توجد أهداف بعد',
     left: 'متبقية',
     done: 'مكتمل',
-    goalsSuffix: ' — أهداف',
+    goalsLabel: 'أهداف',
     addGoalPlaceholder: 'أضف هدفاً ليوم',
     timer: 'مؤقت',
     add: 'إضافة',
@@ -311,7 +303,7 @@ function saveActiveTimerState(taskId, endTime) {
 }
 
 function playFinishChime() {
-  playAlarmChime();
+  try { playAlarmChime(); } catch {}
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -369,24 +361,26 @@ async function clearTimerNotifications(tags = ['studytime-running', 'studytime-f
 }
 
 function getNativePlugins() {
-  if (typeof window === 'undefined' || !window.Capacitor) return null;
-  if (typeof window.Capacitor.isNativePlatform === 'function' && !window.Capacitor.isNativePlatform()) {
+  try {
+    if (typeof window === 'undefined' || !window.Capacitor) return null;
+    if (typeof window.Capacitor.isNativePlatform === 'function' && !window.Capacitor.isNativePlatform()) {
+      return null;
+    }
+    return window.Capacitor.Plugins || null;
+  } catch {
     return null;
   }
-  return window.Capacitor.Plugins || null;
 }
 
 async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining, t) {
   const native = getNativePlugins();
-  if (native) {
+  if (native && native.CountdownNotification) {
     try {
-      if (native.CountdownNotification) {
-        await native.CountdownNotification.start({
-          title: t.appName,
-          body: taskText,
-          endTime: endTimeMs,
-        });
-      }
+      await native.CountdownNotification.start({
+        title: t.appName,
+        body: taskText,
+        endTime: endTimeMs,
+      });
       return;
     } catch {}
   }
@@ -401,20 +395,16 @@ async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining, t) {
 async function stopLiveTimerAlert() {
   const native = getNativePlugins();
   if (native && native.CountdownNotification) {
-    try {
-      await native.CountdownNotification.stop();
-    } catch {}
+    try { await native.CountdownNotification.stop(); } catch {}
   }
   clearTimerNotifications();
 }
 
 async function stopFinishAlarm() {
-  clearTimerEnd();
+  try { clearTimerEnd(); } catch {}
   const native = getNativePlugins();
   if (native && native.CountdownNotification && native.CountdownNotification.stopAlarm) {
-    try {
-      await native.CountdownNotification.stopAlarm();
-    } catch {}
+    try { await native.CountdownNotification.stopAlarm(); } catch {}
   }
   clearTimerNotifications(['studytime-finish']);
 }
@@ -1108,8 +1098,10 @@ export default function App() {
   copyRef.current = t;
 
   useEffect(() => {
-    document.documentElement.lang = language || 'en';
-    document.documentElement.dir = t.dir;
+    try {
+      document.documentElement.lang = language || 'en';
+      document.documentElement.dir = t.dir;
+    } catch {}
   }, [language, t.dir]);
 
   useEffect(() => {
@@ -1167,7 +1159,7 @@ export default function App() {
       setTasks((prev) => prev.map((tItem) => (tItem.id === taskId ? { ...tItem, remainingSeconds: 0 } : tItem)));
       setActiveTaskId(null);
       setActiveEndTime(null);
-      clearTimerEnd();
+      try { clearTimerEnd(); } catch {}
       setFinishedBannerText(taskText || currentCopy.appName);
       playFinishChime();
       showAppNotification(
@@ -1184,17 +1176,19 @@ export default function App() {
       const targetEnd = activeEndTime || currentSaved.endTime;
 
       if (!targetId || !targetEnd) {
-        checkMissedTimer(() => {
-          const fallback = tasksRef.current.find((tItem) => tItem.id === lastFocusedTaskId);
-          setFinishedBannerText(fallback ? fallback.text : currentCopy.appName);
-          setActiveTaskId(null);
-          setActiveEndTime(null);
-          showAppNotification(
-            currentCopy.notifFinishedTitle,
-            currentCopy.notifMissedBody,
-            { tag: 'studytime-finish', renotify: true, requireInteraction: true }
-          );
-        });
+        try {
+          checkMissedTimer(() => {
+            const fallback = tasksRef.current.find((tItem) => tItem.id === lastFocusedTaskId);
+            setFinishedBannerText(fallback ? fallback.text : currentCopy.appName);
+            setActiveTaskId(null);
+            setActiveEndTime(null);
+            showAppNotification(
+              currentCopy.notifFinishedTitle,
+              currentCopy.notifMissedBody,
+              { tag: 'studytime-finish', renotify: true, requireInteraction: true }
+            );
+          });
+        } catch {}
         return;
       }
 
@@ -1230,7 +1224,7 @@ export default function App() {
   }, [activeTaskId, activeEndTime, lastFocusedTaskId]);
 
   async function handleEnableNotifications() {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     const native = getNativePlugins();
     if (native && native.CountdownNotification && native.CountdownNotification.requestNotificationPermission) {
       try {
@@ -1253,7 +1247,7 @@ export default function App() {
   }
 
   function handleTestAlarm() {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     playFinishChime();
     showAppNotification(t.notifFinishedTitle, t.notifMissedBody, {
       tag: 'studytime-finish',
@@ -1262,7 +1256,7 @@ export default function App() {
   }
 
   function handleAddTask(text, durationSeconds) {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     setTasks((prev) => [...prev, {
       id: createTaskId(),
       text,
@@ -1274,7 +1268,7 @@ export default function App() {
   }
 
   function handleInsertAfterTask(afterTaskId, text, durationSeconds) {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     const newTask = {
       id: createTaskId(),
       text,
@@ -1298,7 +1292,7 @@ export default function App() {
   }
 
   function handleToggleTask(id) {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     const target = tasks.find((tItem) => tItem.id === id);
     if (!target) return;
     const willComplete = !target.completed;
@@ -1314,7 +1308,7 @@ export default function App() {
   }
 
   function handleEditTask(id, newText, newDurationSeconds) {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     const existing = tasks.find((tItem) => tItem.id === id);
     const changed = existing ? existing.durationSeconds !== newDurationSeconds : true;
     if (activeTaskId === id) {
@@ -1324,7 +1318,7 @@ export default function App() {
         const durationMs = newDurationSeconds * 1000;
         const nextEnd = Date.now() + durationMs;
         setActiveEndTime(nextEnd);
-        saveTimerEnd(durationMs);
+        try { saveTimerEnd(durationMs); } catch {}
         setFinishedBannerText(null);
         stopFinishAlarm();
         startLiveTimerAlert(newText, nextEnd, newDurationSeconds, t);
@@ -1369,7 +1363,7 @@ export default function App() {
   }
 
   function handleStartPause(id) {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     setFinishedBannerText(null);
     stopFinishAlarm();
     setNextPromptTaskId(null);
@@ -1388,13 +1382,13 @@ export default function App() {
       const durationMs = secondsToRun * 1000;
       const nextEnd = Date.now() + durationMs;
       setActiveTaskId(id); setActiveEndTime(nextEnd); setLastFocusedTaskId(id);
-      saveTimerEnd(durationMs);
+      try { saveTimerEnd(durationMs); } catch {}
       startLiveTimerAlert(target.text, nextEnd, secondsToRun, t);
     }
   }
 
   function handleResetTimer(id) {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     stopFinishAlarm();
     if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
     setFinishedBannerText(null);
@@ -1402,12 +1396,12 @@ export default function App() {
   }
 
   function handleSetTimer(id, durationSeconds) {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     setTasks((prev) => prev.map((tItem) => (tItem.id === id ? { ...tItem, durationSeconds, remainingSeconds: durationSeconds } : tItem)));
   }
 
   function handleFinishAndNext(taskId) {
-    unlockAlarmAudio();
+    try { unlockAlarmAudio(); } catch {}
     stopFinishAlarm();
     const current = tasks.find((tItem) => tItem.id === taskId);
     if (!current) return;
@@ -1420,7 +1414,7 @@ export default function App() {
       const durationMs = nextSeconds * 1000;
       const nextEnd = Date.now() + durationMs;
       setActiveTaskId(nextTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextTask.id);
-      saveTimerEnd(durationMs);
+      try { saveTimerEnd(durationMs); } catch {}
       startLiveTimerAlert(nextTask.text, nextEnd, nextSeconds, t);
     } else if (nextTask) {
       setNextPromptTaskId(nextTask.id);
@@ -1455,7 +1449,7 @@ export default function App() {
   const hasNextForFocus = showFocusBanner ? Boolean(findNextIncompleteTask(tasks, focusTask.date, focusTask.id)) : false;
   const nextPromptTask = nextPromptTaskId ? tasks.find((tItem) => tItem.id === nextPromptTaskId && !tItem.completed) : null;
   const selectedDateLabel = formatDateHeading(selectedDate, t);
-  const headerTitle = t.dir === 'rtl' ? `${t.goalsSuffix.replace(' — ', '')} ${selectedDateLabel}` : `${selectedDateLabel}${t.goalsSuffix}`;
+  const headerTitle = t.dir === 'rtl' ? `${t.goalsLabel} ${selectedDateLabel}` : `${selectedDateLabel}'s ${t.goalsLabel}`;
 
   return (
     <div
@@ -1574,12 +1568,12 @@ export default function App() {
                   </button>
                 ) : (
                   <button type="button" onClick={() => {
-                    unlockAlarmAudio();
+                    try { unlockAlarmAudio(); } catch {}
                     const durationMs = 1800 * 1000;
                     const nextEnd = Date.now() + durationMs;
                     handleSetTimer(nextPromptTask.id, 1800);
                     setActiveTaskId(nextPromptTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextPromptTask.id); setNextPromptTaskId(null);
-                    saveTimerEnd(durationMs);
+                    try { saveTimerEnd(durationMs); } catch {}
                     startLiveTimerAlert(nextPromptTask.text, nextEnd, 1800, t);
                   }} className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white">{t.start30m}</button>
                 )}
