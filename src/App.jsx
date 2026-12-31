@@ -18,7 +18,7 @@ import {
   BellRing,
   ArrowRight,
   ClipboardList,
-  GripVertical,
+  ListPlus,
 } from 'lucide-react';
 
 const STORAGE_KEY = 'react-lesson-todos-v2';
@@ -211,12 +211,6 @@ async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining) {
   const native = getNativePlugins();
   if (native) {
     try {
-      if (native.LocalNotifications) {
-        const perm = await native.LocalNotifications.checkPermissions();
-        if (!perm || perm.display !== 'granted') {
-          await native.LocalNotifications.requestPermissions();
-        }
-      }
       if (native.CountdownNotification) {
         await native.CountdownNotification.start({
           title: 'StudyTime',
@@ -331,7 +325,7 @@ function SplashScreen({ onFinish }) {
   return (
     <div
       onClick={handleSkip}
-      className={`fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-gradient-to-br from-indigo-700 via-indigo-600 to-slate-900 px-6 text-center text-white transition-opacity duration-500 ${
+      className={`fixed inset-0 z-50 flex cursor-pointer select-none flex-col items-center justify-center bg-gradient-to-br from-indigo-700 via-indigo-600 to-slate-900 px-6 text-center text-white transition-opacity duration-500 ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
       role="status"
@@ -378,7 +372,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/25 p-4 pt-16 backdrop-blur-[2px] sm:pt-20" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex select-none items-start justify-center bg-slate-900/25 p-4 pt-16 backdrop-blur-[2px] sm:pt-20" onClick={onClose}>
       <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-slate-200/80" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -538,7 +532,7 @@ function TodoForm({ onAdd, selectedDateLabel }) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={`Add a goal for ${selectedDateLabel.toLowerCase()}...`}
-          className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+          className="flex-1 min-w-0 select-text rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
         />
         <button
           type="button"
@@ -578,13 +572,84 @@ function TodoForm({ onAdd, selectedDateLabel }) {
             </button>
           ))}
           <div className="flex items-center gap-1.5 sm:ml-auto">
-            <input type="number" min="0" max="23" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="0" className="w-12 rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs" />
+            <input type="number" min="0" max="23" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="0" className="w-12 select-text rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs" />
             <span className="text-xs text-slate-500">h</span>
-            <input type="number" min="0" max="59" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="0" className="w-12 rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs" />
+            <input type="number" min="0" max="59" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="0" className="w-12 select-text rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs" />
             <span className="text-xs text-slate-500">m</span>
           </div>
         </div>
       )}
+    </form>
+  );
+}
+
+function InsertBetweenForm({ orderNumber, onInsert, onCancel }) {
+  const [text, setText] = useState('');
+  const [hours, setHours] = useState('');
+  const [minutes, setMinutes] = useState('');
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    onInsert(trimmed, inputsToSeconds(hours, minutes));
+    setText('');
+    setHours('');
+    setMinutes('');
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="my-2 space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 shadow-sm"
+    >
+      <div className="flex items-center justify-between text-xs font-semibold text-indigo-800">
+        <span>Insert new task after #{orderNumber}</span>
+        <button type="button" onClick={onCancel} className="rounded p-0.5 text-indigo-500 hover:bg-indigo-100">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="flex gap-2">
+        <input
+          type="text"
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Task title..."
+          className="flex-1 min-w-0 select-text rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-indigo-500"
+        />
+        <button
+          type="submit"
+          disabled={!text.trim()}
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-45"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>Insert</span>
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {TIMER_PRESETS_MINUTES.map((preset) => (
+          <button
+            key={preset.label}
+            type="button"
+            onClick={() => {
+              const h = Math.floor(preset.minutes / 60);
+              const m = preset.minutes % 60;
+              setHours(h > 0 ? String(h) : '');
+              setMinutes(m > 0 ? String(m) : '');
+            }}
+            className="rounded-lg bg-white px-2 py-1 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200"
+          >
+            {preset.label}
+          </button>
+        ))}
+        <div className="ml-auto flex items-center gap-1 text-xs text-slate-600">
+          <input type="number" min="0" max="23" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="0" className="w-11 select-text rounded-md border border-slate-200 bg-white px-1.5 py-1 text-center text-xs" />
+          <span>h</span>
+          <input type="number" min="0" max="59" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="0" className="w-11 select-text rounded-md border border-slate-200 bg-white px-1.5 py-1 text-center text-xs" />
+          <span>m</span>
+        </div>
+      </div>
     </form>
   );
 }
@@ -648,10 +713,8 @@ function ActiveFocusBanner({ task, isRunning, hasNextTask, onToggleTimer, onFini
 }
 
 function TodoItem({
-  task, orderNumber, canMoveUp, canMoveDown, isRunning,
-  isDragging, isDragOver, dragOffsetY,
-  onToggle, onEdit, onDelete, onMoveUp, onMoveDown, onStartPause, onResetTimer, onSetTimer,
-  onHoldStart,
+  task, orderNumber, canMoveUp, canMoveDown, isRunning, isInsertingAfter,
+  onToggle, onEdit, onDelete, onMoveUp, onMoveDown, onToggleInsertAfter, onStartPause, onResetTimer, onSetTimer,
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [draftText, setDraftText] = useState(task.text);
@@ -683,44 +746,40 @@ function TodoItem({
   }
 
   return (
-    <li
-      data-task-id={task.id}
-      style={isDragging ? { transform: `translateY(${dragOffsetY}px) scale(1.03)` } : undefined}
-      className={`rounded-2xl border bg-white p-3 transition sm:px-4 ${
-        isDragging
-          ? 'relative z-30 border-indigo-500 shadow-2xl ring-2 ring-indigo-300'
-          : isDragOver
-            ? 'border-indigo-400 bg-indigo-50/40 shadow-md'
-            : isRunning
-              ? 'border-indigo-300 shadow-sm ring-2 ring-indigo-100'
-              : isFinishedTimer
-                ? 'border-amber-300 bg-amber-50/30 shadow-sm'
-                : 'border-slate-100 shadow-sm'
+    <div
+      className={`rounded-2xl border bg-white p-3 shadow-sm sm:px-4 ${
+        isRunning
+          ? 'border-indigo-300 ring-2 ring-indigo-100'
+          : isFinishedTimer
+            ? 'border-amber-300 bg-amber-50/30'
+            : 'border-slate-100'
       }`}
     >
       <div className="flex items-start gap-2.5 sm:gap-3">
         <div className="flex shrink-0 flex-col items-center pt-0.5">
-          <button
-            type="button"
-            onPointerDown={(e) => onHoldStart(e, task.id)}
-            title="Press and hold, then slide to reorder"
-            aria-label={`Hold and drag to reorder "${task.text}"`}
-            style={{ touchAction: isDragging ? 'none' : 'pan-y' }}
-            className={`flex h-7 w-7 cursor-grab items-center justify-center rounded-lg transition active:cursor-grabbing ${
-              isDragging
-                ? 'bg-indigo-600 text-white'
-                : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
-            }`}
-          >
-            <GripVertical className="h-3.5 w-3.5" />
-          </button>
-          <span className={`mt-1 flex h-4 w-5 items-center justify-center rounded text-[10px] font-semibold ${isRunning ? 'text-indigo-600' : 'text-slate-400'}`}>
-            #{orderNumber}
+          <span className={`flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold ${isRunning ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+            {orderNumber}
           </span>
           {(canMoveUp || canMoveDown) && (
-            <div className="mt-0.5 flex flex-row gap-0.5">
-              <button type="button" onClick={() => onMoveUp(task.id)} disabled={!canMoveUp} className="text-slate-300 hover:text-indigo-600 disabled:opacity-25"><ChevronUp className="h-3.5 w-3.5" /></button>
-              <button type="button" onClick={() => onMoveDown(task.id)} disabled={!canMoveDown} className="text-slate-300 hover:text-indigo-600 disabled:opacity-25"><ChevronDown className="h-3.5 w-3.5" /></button>
+            <div className="mt-1 flex flex-col">
+              <button
+                type="button"
+                onClick={() => onMoveUp(task.id)}
+                disabled={!canMoveUp}
+                aria-label="Move task up"
+                className="rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-25"
+              >
+                <ChevronUp className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onMoveDown(task.id)}
+                disabled={!canMoveDown}
+                aria-label="Move task down"
+                className="-mt-0.5 rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-25"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
             </div>
           )}
         </div>
@@ -736,13 +795,13 @@ function TodoItem({
         <div className="min-w-0 flex-1">
           {isEditing ? (
             <form onSubmit={saveEdit} className="space-y-2.5">
-              <input type="text" value={draftText} onChange={(e) => setDraftText(e.target.value)} className="w-full rounded-lg border border-indigo-300 bg-indigo-50/40 px-2.5 py-1.5 text-sm" />
+              <input type="text" value={draftText} onChange={(e) => setDraftText(e.target.value)} className="w-full select-text rounded-lg border border-indigo-300 bg-indigo-50/40 px-2.5 py-1.5 text-sm" />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs text-slate-600">
                   <Timer className="h-3.5 w-3.5 text-indigo-500" />
-                  <input type="number" min="0" max="23" value={draftHours} onChange={(e) => setDraftHours(e.target.value)} placeholder="0" className="w-11 rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs" />
+                  <input type="number" min="0" max="23" value={draftHours} onChange={(e) => setDraftHours(e.target.value)} placeholder="0" className="w-11 select-text rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs" />
                   <span>h</span>
-                  <input type="number" min="0" max="59" value={draftMinutes} onChange={(e) => setDraftMinutes(e.target.value)} placeholder="0" className="w-11 rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs" />
+                  <input type="number" min="0" max="59" value={draftMinutes} onChange={(e) => setDraftMinutes(e.target.value)} placeholder="0" className="w-11 select-text rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs" />
                   <span>m</span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -754,8 +813,17 @@ function TodoItem({
           ) : (
             <>
               <div className="flex items-start justify-between gap-2">
-                <span onDoubleClick={startEditing} className={`flex-1 min-w-0 break-words text-sm sm:text-base ${task.completed ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{task.text}</span>
+                <span onDoubleClick={startEditing} className={`flex-1 min-w-0 select-text break-words text-sm sm:text-base ${task.completed ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{task.text}</span>
                 <div className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onToggleInsertAfter(task.id)}
+                    title="Insert new task below"
+                    aria-label="Insert new task below"
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${isInsertingAfter ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400 hover:bg-indigo-50 hover:text-indigo-600'}`}
+                  >
+                    <ListPlus className="h-4 w-4" />
+                  </button>
                   {!hasTimer && !task.completed && (
                     <button type="button" onClick={() => setShowQuickTimer((p) => !p)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Timer className="h-4 w-4" /></button>
                   )}
@@ -800,11 +868,12 @@ function TodoItem({
           )}
         </div>
       </div>
-    </li>
+    </div>
   );
 }
 
 export default function App() {
+  const isNative = Boolean(getNativePlugins());
   const todayKey = getTodayKey();
   const [tasks, setTasks] = useState(() => loadSavedTasks());
   const [selectedDate, setSelectedDate] = useState(() => getTodayKey());
@@ -813,38 +882,12 @@ export default function App() {
   const [activeTaskId, setActiveTaskId] = useState(initialTimer.taskId);
   const [activeEndTime, setActiveEndTime] = useState(initialTimer.endTime);
   const [lastFocusedTaskId, setLastFocusedTaskId] = useState(initialTimer.taskId);
-  const [notifPermission, setNotifPermission] = useState(() => {
-    if (getNativePlugins()) return 'default';
+  const [notifStatus, setNotifStatus] = useState(() => {
+    if (isNative) return 'unknown';
     try { return typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'; } catch { return 'unsupported'; }
   });
+  const [insertAfterId, setInsertAfterId] = useState(null);
 
-  const listRef = useRef(null);
-  const holdTimerRef = useRef(null);
-  const dragStateRef = useRef(null);
-  const [dragState, setDragState] = useState({
-    draggingId: null,
-    overId: null,
-    offsetY: 0,
-  });
-
-  useEffect(() => {
-    const native = getNativePlugins();
-    if (!native || !native.LocalNotifications) return;
-    native.LocalNotifications.checkPermissions().then((status) => {
-      if (status && status.display === 'granted') {
-        setNotifPermission('granted');
-      } else {
-        setNotifPermission('default');
-        native.LocalNotifications.requestPermissions().then((res) => {
-          if (res && res.display === 'granted') setNotifPermission('granted');
-        }).catch(() => {});
-      }
-    }).catch(() => {});
-  }, []);
-
-  const [notifPromptDismissed, setNotifPromptDismissed] = useState(() => {
-    try { return window.localStorage.getItem('studytime-notif-prompt-dismissed') === '1'; } catch { return false; }
-  });
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [reminderDismissed, setReminderDismissed] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
@@ -858,6 +901,29 @@ export default function App() {
   useEffect(() => {
     saveActiveTimerState(activeTaskId, activeEndTime);
   }, [activeTaskId, activeEndTime]);
+
+  useEffect(() => {
+    const native = getNativePlugins();
+    if (!native || !native.CountdownNotification || !native.CountdownNotification.checkNotificationPermission) return;
+
+    const refreshStatus = () => {
+      native.CountdownNotification.checkNotificationPermission()
+        .then((res) => {
+          if (res && res.granted) setNotifStatus('granted');
+          else setNotifStatus('denied');
+        })
+        .catch(() => {});
+    };
+
+    refreshStatus();
+    const onVis = () => { if (document.visibilityState === 'visible') refreshStatus(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', refreshStatus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', refreshStatus);
+    };
+  }, [isNative]);
 
   useEffect(() => {
     if (!activeTaskId || !activeEndTime) return undefined;
@@ -895,113 +961,26 @@ export default function App() {
     };
   }, [activeTaskId, activeEndTime]);
 
-  function reorderDayTasks(sourceId, targetId) {
-    if (!sourceId || !targetId || sourceId === targetId) return;
-    setTasks((prevTasks) => {
-      const dayIndices = [];
-      prevTasks.forEach((t, idx) => { if (t.date === selectedDate) dayIndices.push(idx); });
-      const fromPos = dayIndices.findIndex((idx) => prevTasks[idx].id === sourceId);
-      const toPos = dayIndices.findIndex((idx) => prevTasks[idx].id === targetId);
-      if (fromPos === -1 || toPos === -1) return prevTasks;
-
-      const dayItems = dayIndices.map((idx) => prevTasks[idx]);
-      const [moved] = dayItems.splice(fromPos, 1);
-      dayItems.splice(toPos, 0, moved);
-
-      const next = [...prevTasks];
-      dayIndices.forEach((idx, i) => { next[idx] = dayItems[i]; });
-      return next;
-    });
-  }
-
-  function handleHoldStart(e, taskId) {
-    if (e.button !== undefined && e.button !== 0) return;
-    const startY = e.clientY;
-    const pointerId = e.pointerId;
-
-    window.clearTimeout(holdTimerRef.current);
-    holdTimerRef.current = window.setTimeout(() => {
-      dragStateRef.current = {
-        draggingId: taskId,
-        overId: taskId,
-        startY,
-        pointerId,
-      };
-      setDragState({ draggingId: taskId, overId: taskId, offsetY: 0 });
-      if (navigator.vibrate) {
-        try { navigator.vibrate(25); } catch {}
-      }
-
-      const onMove = (moveEvent) => {
-        const current = dragStateRef.current;
-        if (!current) return;
-        const deltaY = moveEvent.clientY - current.startY;
-        let hoveredId = current.draggingId;
-
-        if (listRef.current) {
-          const items = Array.from(listRef.current.querySelectorAll('li[data-task-id]'));
-          for (const el of items) {
-            const rect = el.getBoundingClientRect();
-            if (moveEvent.clientY >= rect.top && moveEvent.clientY <= rect.bottom) {
-              hoveredId = el.getAttribute('data-task-id');
-              break;
-            }
-          }
-        }
-
-        current.overId = hoveredId;
-        setDragState({
-          draggingId: current.draggingId,
-          overId: hoveredId,
-          offsetY: deltaY,
-        });
-      };
-
-      const cleanup = () => {
-        const current = dragStateRef.current;
-        dragStateRef.current = null;
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', cleanup);
-        window.removeEventListener('pointercancel', cleanup);
-        if (current && current.draggingId && current.overId && current.draggingId !== current.overId) {
-          reorderDayTasks(current.draggingId, current.overId);
-        }
-        setDragState({ draggingId: null, overId: null, offsetY: 0 });
-      };
-
-      window.addEventListener('pointermove', onMove, { passive: true });
-      window.addEventListener('pointerup', cleanup);
-      window.addEventListener('pointercancel', cleanup);
-    }, 350);
-
-    const cancelHold = () => {
-      window.clearTimeout(holdTimerRef.current);
-      window.removeEventListener('pointerup', cancelHold);
-      window.removeEventListener('pointercancel', cancelHold);
-    };
-    window.addEventListener('pointerup', cancelHold);
-    window.addEventListener('pointercancel', cancelHold);
-  }
-
   async function handleEnableNotifications() {
     const native = getNativePlugins();
-    if (native && native.LocalNotifications) {
+    if (native && native.CountdownNotification && native.CountdownNotification.requestNotificationPermission) {
       try {
-        const status = await native.LocalNotifications.requestPermissions();
-        setNotifPermission(status && status.display === 'granted' ? 'granted' : 'denied');
+        const res = await native.CountdownNotification.requestNotificationPermission();
+        if (res && res.granted) {
+          setNotifStatus('granted');
+          return;
+        }
+        if (native.CountdownNotification.openNotificationSettings) {
+          await native.CountdownNotification.openNotificationSettings();
+        }
         return;
       } catch {}
     }
     try {
       if (!('Notification' in window)) return;
       const result = await Notification.requestPermission();
-      setNotifPermission(result);
+      setNotifStatus(result);
     } catch {}
-  }
-
-  function handleDismissNotifPrompt() {
-    setNotifPromptDismissed(true);
-    try { window.localStorage.setItem('studytime-notif-prompt-dismissed', '1'); } catch {}
   }
 
   function handleAddTask(text, durationSeconds) {
@@ -1013,6 +992,25 @@ export default function App() {
       durationSeconds: durationSeconds ?? null,
       remainingSeconds: durationSeconds ?? null,
     }]);
+  }
+
+  function handleInsertAfterTask(afterTaskId, text, durationSeconds) {
+    const newTask = {
+      id: createTaskId(),
+      text,
+      completed: false,
+      date: selectedDate,
+      durationSeconds: durationSeconds ?? null,
+      remainingSeconds: durationSeconds ?? null,
+    };
+    setTasks((prev) => {
+      const idx = prev.findIndex((t) => t.id === afterTaskId);
+      if (idx === -1) return [...prev, newTask];
+      const next = [...prev];
+      next.splice(idx + 1, 0, newTask);
+      return next;
+    });
+    setInsertAfterId(null);
   }
 
   function findNextIncompleteTask(currentTasks, dateKey, afterTaskId) {
@@ -1065,6 +1063,7 @@ export default function App() {
     if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
     if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
     if (nextPromptTaskId === id) setNextPromptTaskId(null);
+    if (insertAfterId === id) setInsertAfterId(null);
     setTasks((prev) => prev.filter((t) => t.id !== id));
   }
 
@@ -1166,7 +1165,10 @@ export default function App() {
   const selectedDateLabel = formatDateHeading(selectedDate);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 px-4 py-6 font-sans text-slate-900 sm:py-10">
+    <div
+      style={{ WebkitTouchCallout: 'none' }}
+      className="min-h-screen select-none bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 px-4 py-6 font-sans text-slate-900 sm:py-10"
+    >
       <div className="mx-auto max-w-2xl">
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3">
@@ -1189,8 +1191,14 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {notifPermission === 'default' && (
-              <button type="button" onClick={handleEnableNotifications} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-2.5 py-2 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200/80">
+            {notifStatus !== 'granted' && notifStatus !== 'unsupported' && (
+              <button
+                type="button"
+                onClick={handleEnableNotifications}
+                title="Enable notification permission"
+                aria-label="Enable notification permission"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-2.5 py-2 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200/80 hover:bg-indigo-100"
+              >
                 <BellRing className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Alerts</span>
               </button>
@@ -1272,32 +1280,37 @@ export default function App() {
           <FilterBar activeFilter={filter} onSelectFilter={setFilter} counts={counts} onClearCompleted={handleClearCompleted} />
 
           {filteredTasks.length > 0 ? (
-            <ul ref={listRef} className="space-y-2.5">
+            <ul className="space-y-2.5">
               {filteredTasks.map((task) => {
                 const dayOrderIndex = dayTasks.findIndex((t) => t.id === task.id);
-                const isDragging = dragState.draggingId === task.id;
-                const isDragOver = Boolean(dragState.draggingId) && dragState.overId === task.id && !isDragging;
+                const isInsertingAfter = insertAfterId === task.id;
                 return (
-                  <TodoItem
-                    key={task.id}
-                    task={task}
-                    orderNumber={dayOrderIndex + 1}
-                    canMoveUp={dayOrderIndex > 0}
-                    canMoveDown={dayOrderIndex < dayTasks.length - 1}
-                    isRunning={activeTaskId === task.id}
-                    isDragging={isDragging}
-                    isDragOver={isDragOver}
-                    dragOffsetY={isDragging ? dragState.offsetY : 0}
-                    onToggle={handleToggleTask}
-                    onEdit={handleEditTask}
-                    onDelete={handleDeleteTask}
-                    onMoveUp={(id) => handleMoveTask(id, -1)}
-                    onMoveDown={(id) => handleMoveTask(id, 1)}
-                    onStartPause={handleStartPause}
-                    onResetTimer={handleResetTimer}
-                    onSetTimer={handleSetTimer}
-                    onHoldStart={handleHoldStart}
-                  />
+                  <li key={task.id}>
+                    <TodoItem
+                      task={task}
+                      orderNumber={dayOrderIndex + 1}
+                      canMoveUp={dayOrderIndex > 0}
+                      canMoveDown={dayOrderIndex < dayTasks.length - 1}
+                      isRunning={activeTaskId === task.id}
+                      isInsertingAfter={isInsertingAfter}
+                      onToggle={handleToggleTask}
+                      onEdit={handleEditTask}
+                      onDelete={handleDeleteTask}
+                      onMoveUp={(id) => handleMoveTask(id, -1)}
+                      onMoveDown={(id) => handleMoveTask(id, 1)}
+                      onToggleInsertAfter={(id) => setInsertAfterId((cur) => (cur === id ? null : id))}
+                      onStartPause={handleStartPause}
+                      onResetTimer={handleResetTimer}
+                      onSetTimer={handleSetTimer}
+                    />
+                    {isInsertingAfter && (
+                      <InsertBetweenForm
+                        orderNumber={dayOrderIndex + 1}
+                        onInsert={(text, dur) => handleInsertAfterTask(task.id, text, dur)}
+                        onCancel={() => setInsertAfterId(null)}
+                      />
+                    )}
+                  </li>
                 );
               })}
             </ul>
@@ -1315,22 +1328,6 @@ export default function App() {
       </div>
 
       {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
-
-      {!showSplash && notifPermission === 'default' && !notifPromptDismissed && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-xs rounded-3xl bg-white p-6 text-center shadow-2xl ring-1 ring-slate-200/80">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
-              <BellRing className="h-6 w-6" />
-            </div>
-            <h2 className="text-base font-bold text-slate-900">Enable StudyTime Alerts?</h2>
-            <p className="mt-1.5 text-xs text-slate-500">Get loud alarm notifications when your countdown finishes, even in the background.</p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button type="button" onClick={async () => { await handleEnableNotifications(); handleDismissNotifPrompt(); }} className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white">Allow Notifications</button>
-              <button type="button" onClick={handleDismissNotifPrompt} className="w-full rounded-xl px-4 py-2 text-xs font-medium text-slate-500">Maybe later</button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {isCalendarOpen && (
         <CalendarPanel selectedDate={selectedDate} onSelectDate={setSelectedDate} onClose={() => setIsCalendarOpen(false)} tasksByDate={tasksByDate} todayKey={todayKey} />
