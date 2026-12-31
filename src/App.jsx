@@ -192,6 +192,14 @@ const TIMER_PRESETS_MINUTES = [
   { label: '2h', minutes: 120 },
 ];
 
+const ROBOT_ANCHORS = [
+  { top: '76%', left: '80%' },
+  { top: '22%', left: '82%' },
+  { top: '52%', left: '83%' },
+  { top: '78%', left: '16%' },
+  { top: '34%', left: '14%' },
+];
+
 function toDateKey(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -467,7 +475,150 @@ function loadSavedTasks() {
   }
 }
 
-function SplashScreen({ onFinish, t }) {
+function RobotBuddy({
+  mood = 'watching',
+  gaze = { x: 0, y: 0 },
+  size = 76,
+  floating = false,
+  anchor = ROBOT_ANCHORS[0],
+  onPoke,
+}) {
+  const gx = Math.max(-4.5, Math.min(4.5, gaze.x * 4.5));
+  const gy = Math.max(-3.5, Math.min(3.5, gaze.y * 3.5));
+  const isWaving = mood === 'wave' || mood === 'poke';
+
+  return (
+    <div
+      style={
+        floating
+          ? {
+              top: anchor.top,
+              left: anchor.left,
+              transform: 'translate(-50%, -50%)',
+              transition: 'top 900ms cubic-bezier(0.22, 1, 0.36, 1), left 900ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }
+          : undefined
+      }
+      className={floating ? 'fixed z-40 pointer-events-none' : 'relative inline-flex select-none'}
+    >
+      <style>{`
+        @keyframes stRobotBob {
+          0%, 100% { transform: translateY(0px) rotate(-1deg); }
+          50% { transform: translateY(-6px) rotate(1.5deg); }
+        }
+        @keyframes stRobotWave {
+          0%, 100% { transform: rotate(0deg); }
+          25% { transform: rotate(-36deg); }
+          50% { transform: rotate(16deg); }
+          75% { transform: rotate(-32deg); }
+        }
+        @keyframes stAntennaPulse {
+          0%, 100% { opacity: 0.7; transform: scale(1); }
+          50% { opacity: 1; transform: scale(1.25); }
+        }
+        .st-robot-bob { animation: stRobotBob 2.8s ease-in-out infinite; }
+        .st-robot-wave { transform-origin: 96px 68px; animation: stRobotWave 0.9s ease-in-out infinite; }
+        .st-antenna-pulse { transform-origin: 60px 14px; animation: stAntennaPulse 1.8s ease-in-out infinite; }
+      `}</style>
+
+      <button
+        type="button"
+        onClick={onPoke}
+        aria-label="Robot buddy"
+        className="pointer-events-auto group relative rounded-full p-1 focus:outline-none active:scale-95 transition-transform"
+      >
+        <svg
+          width={size}
+          height={size}
+          viewBox="0 0 120 120"
+          className="st-robot-bob drop-shadow-[0_10px_18px_rgba(79,70,229,0.28)]"
+        >
+          {/* Antenna */}
+          <line x1="60" y1="16" x2="60" y2="31" stroke="#4f46e5" strokeWidth="4" strokeLinecap="round" />
+          <circle
+            cx="60"
+            cy="13"
+            r="6"
+            className="st-antenna-pulse"
+            fill={mood === 'alarm' ? '#f59e0b' : mood === 'happy' || mood === 'poke' ? '#10b981' : '#6366f1'}
+          />
+
+          {/* Left Arm */}
+          <path
+            d="M28 69 Q15 77 20 92"
+            fill="none"
+            stroke="#4338ca"
+            strokeWidth="7"
+            strokeLinecap="round"
+          />
+
+          {/* Right Waving Arm */}
+          <g className={isWaving ? 'st-robot-wave' : ''}>
+            <path
+              d="M92 69 Q107 58 105 40"
+              fill="none"
+              stroke="#4f46e5"
+              strokeWidth="7"
+              strokeLinecap="round"
+            />
+            <circle cx="105" cy="38" r="5.5" fill="#818cf8" />
+          </g>
+
+          {/* Body */}
+          <rect x="38" y="66" width="44" height="32" rx="14" fill="#ffffff" stroke="#c7d2fe" strokeWidth="3" />
+          <circle cx="60" cy="82" r="6" fill={mood === 'focused' ? '#4f46e5' : '#e0e7ff'} />
+
+          {/* Head */}
+          <rect x="25" y="29" width="70" height="46" rx="21" fill="#ffffff" stroke="#4f46e5" strokeWidth="3.5" />
+
+          {/* Cheeks */}
+          <ellipse cx="37" cy="60" rx="5.5" ry="3.2" fill="#fda4af" opacity={mood === 'happy' || mood === 'poke' ? '0.9' : '0.45'} />
+          <ellipse cx="83" cy="60" rx="5.5" ry="3.2" fill="#fda4af" opacity={mood === 'happy' || mood === 'poke' ? '0.9' : '0.45'} />
+
+          {/* Cute Glasses Frame */}
+          <g transform={`translate(${gx * 0.45}, ${gy * 0.35})`}>
+            <rect x="32" y="39" width="24" height="19" rx="7" fill="#eef2ff" stroke="#1e1b4b" strokeWidth="3" />
+            <rect x="64" y="39" width="24" height="19" rx="7" fill="#eef2ff" stroke="#1e1b4b" strokeWidth="3" />
+            <line x1="56" y1="47" x2="64" y2="47" stroke="#1e1b4b" strokeWidth="3" />
+
+            {/* Eyes / Expressions */}
+            {mood === 'happy' || mood === 'poke' ? (
+              <>
+                <path d="M39 50 Q44 43 49 50" fill="none" stroke="#1e1b4b" strokeWidth="3" strokeLinecap="round" />
+                <path d="M71 50 Q76 43 81 50" fill="none" stroke="#1e1b4b" strokeWidth="3" strokeLinecap="round" />
+              </>
+            ) : mood === 'alarm' ? (
+              <>
+                <circle cx="44" cy="48.5" r="5" fill="#f59e0b" />
+                <circle cx="76" cy="48.5" r="5" fill="#f59e0b" />
+                <circle cx="44" cy="48.5" r="2" fill="#1e1b4b" />
+                <circle cx="76" cy="48.5" r="2" fill="#1e1b4b" />
+              </>
+            ) : (
+              <>
+                <circle cx={44 + gx * 0.65} cy={48.5 + gy * 0.65} r="4.3" fill="#1e1b4b" />
+                <circle cx={76 + gx * 0.65} cy={48.5 + gy * 0.65} r="4.3" fill="#1e1b4b" />
+                <circle cx={45.8 + gx * 0.65} cy={46.7 + gy * 0.65} r="1.5" fill="#ffffff" />
+                <circle cx={77.8 + gx * 0.65} cy={46.7 + gy * 0.65} r="1.5" fill="#ffffff" />
+              </>
+            )}
+          </g>
+
+          {/* Mouth */}
+          {mood === 'alarm' ? (
+            <circle cx="60" cy="64" r="4.5" fill="#f59e0b" />
+          ) : mood === 'nudging' ? (
+            <path d="M53 64 Q60 60 67 64" fill="none" stroke="#4f46e5" strokeWidth="2.8" strokeLinecap="round" />
+          ) : (
+            <path d="M52 62 Q60 69 68 62" fill="none" stroke="#4f46e5" strokeWidth="2.8" strokeLinecap="round" />
+          )}
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+function SplashScreen({ onFinish, t, gaze }) {
   const [fadingOut, setFadingOut] = useState(false);
 
   useEffect(() => {
@@ -493,8 +644,8 @@ function SplashScreen({ onFinish, t }) {
       role="status"
       aria-live="polite"
     >
-      <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl bg-white/15 shadow-2xl ring-1 ring-white/25 backdrop-blur">
-        <Timer className="h-10 w-10 text-white" />
+      <div className="mb-3 flex items-center justify-center">
+        <RobotBuddy mood="wave" gaze={gaze} size={118} />
       </div>
       <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{t.appName}</h1>
       <p className="mt-3 max-w-sm rounded-full bg-white/15 px-5 py-2 text-sm font-semibold tracking-wide text-indigo-50 ring-1 ring-white/25 sm:text-base">
@@ -512,12 +663,12 @@ function SplashScreen({ onFinish, t }) {
   );
 }
 
-function LanguagePickerModal({ onSelect }) {
+function LanguagePickerModal({ onSelect, gaze }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
       <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl ring-1 ring-slate-200">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
-          <Globe className="h-6 w-6" />
+        <div className="mx-auto mb-2 flex justify-center">
+          <RobotBuddy mood="wave" gaze={gaze} size={88} />
         </div>
         <h2 className="text-xl font-bold text-slate-900">اختر اللغة · Choose Language</h2>
         <p className="mt-1.5 text-xs text-slate-500">
@@ -1097,10 +1248,65 @@ export default function App() {
   const [nextPromptTaskId, setNextPromptTaskId] = useState(null);
   const [finishedBannerText, setFinishedBannerText] = useState(null);
 
+  const [robotGaze, setRobotGaze] = useState({ x: 0, y: 0 });
+  const [robotReaction, setRobotReaction] = useState(null);
+  const [robotAnchorIndex, setRobotAnchorIndex] = useState(0);
+  const reactionTimeoutRef = useRef(null);
+  const lastMoveTimeRef = useRef(0);
+
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
   const copyRef = useRef(t);
   copyRef.current = t;
+
+  function triggerRobotReaction(mood, durationMs = 2000) {
+    setRobotReaction(mood);
+    if (reactionTimeoutRef.current) window.clearTimeout(reactionTimeoutRef.current);
+    reactionTimeoutRef.current = window.setTimeout(() => {
+      setRobotReaction(null);
+    }, durationMs);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (reactionTimeoutRef.current) window.clearTimeout(reactionTimeoutRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const roamInterval = window.setInterval(() => {
+      setRobotAnchorIndex((idx) => (idx + 1) % ROBOT_ANCHORS.length);
+    }, 6500);
+    return () => window.clearInterval(roamInterval);
+  }, []);
+
+  useEffect(() => {
+    function updateGaze(clientX, clientY) {
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+      const nx = (clientX / w) * 2 - 1;
+      const ny = (clientY / h) * 2 - 1;
+      setRobotGaze({ x: nx, y: ny });
+    }
+
+    function onPointerDown(e) {
+      updateGaze(e.clientX, e.clientY);
+    }
+
+    function onPointerMove(e) {
+      const now = Date.now();
+      if (now - lastMoveTimeRef.current < 80) return;
+      lastMoveTimeRef.current = now;
+      updateGaze(e.clientX, e.clientY);
+    }
+
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -1121,6 +1327,8 @@ export default function App() {
     setShowSplash(false);
     if (!loadSavedLanguage()) {
       setShowLanguagePicker(true);
+    } else {
+      triggerRobotReaction('wave', 2200);
     }
   }
 
@@ -1128,6 +1336,7 @@ export default function App() {
     setLanguage(nextLang);
     try { window.localStorage.setItem(LANG_STORAGE_KEY, nextLang); } catch {}
     setShowLanguagePicker(false);
+    triggerRobotReaction('happy', 2000);
   }
 
   function toggleLanguage() {
@@ -1166,6 +1375,7 @@ export default function App() {
       setActiveEndTime(null);
       try { clearTimerEnd(); } catch {}
       setFinishedBannerText(taskText || currentCopy.appName);
+      triggerRobotReaction('alarm', 5000);
       playFinishChime();
       showAppNotification(
         currentCopy.notifFinishedTitle,
@@ -1187,6 +1397,7 @@ export default function App() {
             setFinishedBannerText(fallback ? fallback.text : currentCopy.appName);
             setActiveTaskId(null);
             setActiveEndTime(null);
+            triggerRobotReaction('alarm', 5000);
             showAppNotification(
               currentCopy.notifFinishedTitle,
               currentCopy.notifMissedBody,
@@ -1253,6 +1464,7 @@ export default function App() {
 
   function handleTestAlarm() {
     try { unlockAlarmAudio(); } catch {}
+    triggerRobotReaction('alarm', 3000);
     playFinishChime();
     showAppNotification(t.notifFinishedTitle, t.notifMissedBody, {
       tag: 'studytime-finish',
@@ -1270,6 +1482,7 @@ export default function App() {
       durationSeconds: durationSeconds ?? null,
       remainingSeconds: durationSeconds ?? null,
     }]);
+    triggerRobotReaction('happy', 1800);
   }
 
   function handleInsertAfterTask(afterTaskId, text, durationSeconds) {
@@ -1290,6 +1503,7 @@ export default function App() {
       return next;
     });
     setInsertAfterId(null);
+    triggerRobotReaction('happy', 1800);
   }
 
   function findNextIncompleteTask(currentTasks, dateKey, afterTaskId) {
@@ -1303,6 +1517,7 @@ export default function App() {
     const willComplete = !target.completed;
     setTasks((prev) => prev.map((tItem) => (tItem.id === id ? { ...tItem, completed: willComplete } : tItem)));
     if (willComplete) {
+      triggerRobotReaction('happy', 2200);
       stopFinishAlarm();
       if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
       if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
@@ -1389,6 +1604,7 @@ export default function App() {
       setActiveTaskId(id); setActiveEndTime(nextEnd); setLastFocusedTaskId(id);
       try { saveTimerEnd(durationMs); } catch {}
       startLiveTimerAlert(target.text, nextEnd, secondsToRun, t);
+      triggerRobotReaction('focused', 2200);
     }
   }
 
@@ -1414,6 +1630,7 @@ export default function App() {
     setTasks((prev) => prev.map((tItem) => (tItem.id === taskId ? { ...tItem, completed: true } : tItem)));
     setActiveTaskId(null); setActiveEndTime(null); setLastFocusedTaskId(null); setFinishedBannerText(null);
     stopLiveTimerAlert();
+    triggerRobotReaction('happy', 2200);
     if (nextTask && nextTask.durationSeconds !== null) {
       const nextSeconds = nextTask.remainingSeconds === 0 ? nextTask.durationSeconds : nextTask.remainingSeconds;
       const durationMs = nextSeconds * 1000;
@@ -1430,6 +1647,7 @@ export default function App() {
     setTasks((prev) => prev.map((tItem) => (!tItem.completed && tItem.date < todayKey ? { ...tItem, date: todayKey } : tItem)));
     setSelectedDate(todayKey);
     setReminderDismissed(true);
+    triggerRobotReaction('happy', 2000);
   }
 
   const tasksByDate = tasks.reduce((acc, tItem) => {
@@ -1455,6 +1673,15 @@ export default function App() {
   const nextPromptTask = nextPromptTaskId ? tasks.find((tItem) => tItem.id === nextPromptTaskId && !tItem.completed) : null;
   const selectedDateLabel = formatDateHeading(selectedDate, t);
   const headerTitle = t.dir === 'rtl' ? `${t.goalsLabel} ${selectedDateLabel}` : `${selectedDateLabel}'s ${t.goalsLabel}`;
+
+  const baseRobotMood = finishedBannerText
+    ? 'alarm'
+    : activeTaskId
+      ? 'focused'
+      : overdueTasks.length > 0
+        ? 'nudging'
+        : 'watching';
+  const currentRobotMood = robotReaction || baseRobotMood;
 
   return (
     <div
@@ -1656,8 +1883,22 @@ export default function App() {
         </footer>
       </div>
 
-      {showSplash && <SplashScreen onFinish={handleSplashFinish} t={t} />}
-      {!showSplash && showLanguagePicker && <LanguagePickerModal onSelect={handleSelectLanguage} />}
+      {!showSplash && !showLanguagePicker && (
+        <RobotBuddy
+          floating
+          anchor={ROBOT_ANCHORS[robotAnchorIndex]}
+          mood={currentRobotMood}
+          gaze={robotGaze}
+          size={74}
+          onPoke={() => {
+            triggerRobotReaction('poke', 1800);
+            setRobotAnchorIndex((idx) => (idx + 1) % ROBOT_ANCHORS.length);
+          }}
+        />
+      )}
+
+      {showSplash && <SplashScreen onFinish={handleSplashFinish} t={t} gaze={robotGaze} />}
+      {!showSplash && showLanguagePicker && <LanguagePickerModal onSelect={handleSelectLanguage} gaze={robotGaze} />}
 
       {isCalendarOpen && (
         <CalendarPanel selectedDate={selectedDate} onSelectDate={setSelectedDate} onClose={() => setIsCalendarOpen(false)} tasksByDate={tasksByDate} todayKey={todayKey} t={t} />
