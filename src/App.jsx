@@ -100,6 +100,13 @@ const COPY = {
     sample2: 'Practice React props and useEffect cleanup',
     sample3: 'Quick untimed task (timers are optional)',
     samplePrev: 'Review yesterday’s unfinished study goal',
+    botHi: 'Hi! Ready?',
+    botWatching: 'Watching...',
+    botHappy: 'Nice!',
+    botFocused: 'In the zone',
+    botAlarm: 'Time up!',
+    botNudging: 'Overdue!',
+    botPoke: 'Beep boop!',
     months: [
       'January', 'February', 'March', 'April', 'May', 'June',
       'July', 'August', 'September', 'October', 'November', 'December',
@@ -171,6 +178,13 @@ const COPY = {
     sample2: 'مراجعة محاضرات الجراحة والـ OSCE',
     sample3: 'مهمة سريعة بدون مؤقت',
     samplePrev: 'مراجعة هدف دراسي متبقٍ من أمس',
+    botHi: 'أهلاً!',
+    botWatching: 'أراقبك...',
+    botHappy: 'رائع!',
+    botFocused: 'تركيز!',
+    botAlarm: 'انتهى!',
+    botNudging: 'متأخر!',
+    botPoke: 'بيب بوب!',
     months: [
       'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
       'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
@@ -192,13 +206,110 @@ const TIMER_PRESETS_MINUTES = [
   { label: '2h', minutes: 120 },
 ];
 
-const ROBOT_ANCHORS = [
-  { top: '76%', left: '80%' },
-  { top: '22%', left: '82%' },
-  { top: '52%', left: '83%' },
-  { top: '78%', left: '16%' },
-  { top: '34%', left: '14%' },
+const ROBOT_WAYPOINTS = [
+  { x: 0.82, y: 0.78 },
+  { x: 0.18, y: 0.74 },
+  { x: 0.84, y: 0.42 },
+  { x: 0.16, y: 0.36 },
+  { x: 0.52, y: 0.86 },
+  { x: 0.78, y: 0.22 },
+  { x: 0.24, y: 0.84 },
+  { x: 0.5, y: 0.16 },
 ];
+
+// --- Tactile UI Sound Engine (Web Audio API) ---
+let uiAudioCtx = null;
+
+function getUiAudioContext() {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!uiAudioCtx) uiAudioCtx = new AudioCtx();
+  if (uiAudioCtx.state === 'suspended') {
+    uiAudioCtx.resume().catch(() => {});
+  }
+  return uiAudioCtx;
+}
+
+function playUiSound(type = 'click') {
+  try {
+    const ctx = getUiAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (type === 'click') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(560, now);
+      osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.09, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.055);
+    } else if (type === 'add') {
+      [520, 740].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const t0 = now + idx * 0.06;
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.exponentialRampToValueAtTime(0.11, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.15);
+      });
+    } else if (type === 'complete') {
+      [587.33, 783.99, 1046.5].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        const t0 = now + idx * 0.075;
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.exponentialRampToValueAtTime(0.13, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.24);
+      });
+    } else if (type === 'chirp') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(640, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(860, now + 0.18);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.21);
+    } else if (type === 'timer') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.setValueAtTime(660, now + 0.07);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    }
+  } catch {}
+}
 
 function toDateKey(date) {
   const year = date.getFullYear();
@@ -478,13 +589,15 @@ function loadSavedTasks() {
 function RobotBuddy({
   mood = 'watching',
   gaze = { x: 0, y: 0 },
-  size = 76,
+  size = 84,
   floating = false,
-  anchor = ROBOT_ANCHORS[0],
+  position = { x: 0.82, y: 0.78 },
+  bubbleText = '',
   onPoke,
 }) {
-  const gx = Math.max(-4.5, Math.min(4.5, gaze.x * 4.5));
-  const gy = Math.max(-3.5, Math.min(3.5, gaze.y * 3.5));
+  const gx = Math.max(-5, Math.min(5, gaze.x * 5));
+  const gy = Math.max(-4, Math.min(4, gaze.y * 4));
+  const tilt = Math.max(-12, Math.min(12, gaze.x * 11));
   const isWaving = mood === 'wave' || mood === 'poke';
 
   return (
@@ -492,128 +605,177 @@ function RobotBuddy({
       style={
         floating
           ? {
-              top: anchor.top,
-              left: anchor.left,
-              transform: 'translate(-50%, -50%)',
-              transition: 'top 900ms cubic-bezier(0.22, 1, 0.36, 1), left 900ms cubic-bezier(0.22, 1, 0.36, 1)',
+              left: `${Math.round(position.x * 100)}%`,
+              top: `${Math.round(position.y * 100)}%`,
+              transform: `translate(-50%, -50%) rotate(${tilt * 0.45}deg)`,
+              transition:
+                'left 1400ms cubic-bezier(0.22, 1, 0.36, 1), top 1400ms cubic-bezier(0.22, 1, 0.36, 1), transform 350ms ease-out',
             }
-          : undefined
+          : { transform: `rotate(${tilt * 0.35}deg)`, transition: 'transform 300ms ease-out' }
       }
       className={floating ? 'fixed z-40 pointer-events-none' : 'relative inline-flex select-none'}
     >
       <style>{`
-        @keyframes stRobotBob {
-          0%, 100% { transform: translateY(0px) rotate(-1deg); }
-          50% { transform: translateY(-6px) rotate(1.5deg); }
+        @keyframes stRobotFloat3D {
+          0%, 100% { transform: translateY(0px) scale(1); }
+          50% { transform: translateY(-7px) scale(1.02); }
         }
-        @keyframes stRobotWave {
+        @keyframes stRobotWave3D {
           0%, 100% { transform: rotate(0deg); }
-          25% { transform: rotate(-36deg); }
-          50% { transform: rotate(16deg); }
-          75% { transform: rotate(-32deg); }
+          25% { transform: rotate(-38deg); }
+          50% { transform: rotate(18deg); }
+          75% { transform: rotate(-34deg); }
         }
-        @keyframes stAntennaPulse {
-          0%, 100% { opacity: 0.7; transform: scale(1); }
-          50% { opacity: 1; transform: scale(1.25); }
+        @keyframes stBeaconGlow {
+          0%, 100% { opacity: 0.75; transform: scale(1); }
+          50% { opacity: 1; transform: scale(1.3); }
         }
-        .st-robot-bob { animation: stRobotBob 2.8s ease-in-out infinite; }
-        .st-robot-wave { transform-origin: 96px 68px; animation: stRobotWave 0.9s ease-in-out infinite; }
-        .st-antenna-pulse { transform-origin: 60px 14px; animation: stAntennaPulse 1.8s ease-in-out infinite; }
+        .st-robot-float-3d { animation: stRobotFloat3D 2.9s ease-in-out infinite; }
+        .st-robot-wave-3d { transform-origin: 96px 70px; animation: stRobotWave3D 0.85s ease-in-out infinite; }
+        .st-beacon-glow { transform-origin: 60px 13px; animation: stBeaconGlow 1.7s ease-in-out infinite; }
       `}</style>
 
-      <button
-        type="button"
-        onClick={onPoke}
-        aria-label="Robot buddy"
-        className="pointer-events-auto group relative rounded-full p-1 focus:outline-none active:scale-95 transition-transform"
-      >
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 120 120"
-          className="st-robot-bob drop-shadow-[0_10px_18px_rgba(79,70,229,0.28)]"
+      <div className="pointer-events-auto relative flex flex-col items-center">
+        {bubbleText && (
+          <div className="mb-1 rounded-full bg-slate-900/90 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-md ring-1 ring-white/20 backdrop-blur">
+            {bubbleText}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={onPoke}
+          aria-label="Robot buddy"
+          className="group relative rounded-full p-0.5 focus:outline-none active:scale-95 transition-transform"
         >
-          {/* Antenna */}
-          <line x1="60" y1="16" x2="60" y2="31" stroke="#4f46e5" strokeWidth="4" strokeLinecap="round" />
-          <circle
-            cx="60"
-            cy="13"
-            r="6"
-            className="st-antenna-pulse"
-            fill={mood === 'alarm' ? '#f59e0b' : mood === 'happy' || mood === 'poke' ? '#10b981' : '#6366f1'}
-          />
+          <svg
+            width={size}
+            height={size}
+            viewBox="0 0 120 120"
+            className="st-robot-float-3d overflow-visible drop-shadow-[0_14px_22px_rgba(30,27,75,0.28)]"
+          >
+            <defs>
+              <linearGradient id="stShellGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="55%" stopColor="#eef2ff" />
+                <stop offset="100%" stopColor="#c7d2fe" />
+              </linearGradient>
+              <linearGradient id="stVisorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#1e1b4b" />
+                <stop offset="100%" stopColor="#0f172a" />
+              </linearGradient>
+              <linearGradient id="stGlassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#e0e7ff" stopOpacity="0.88" />
+                <stop offset="100%" stopColor="#818cf8" stopOpacity="0.32" />
+              </linearGradient>
+              <radialGradient id="stChestGlow" cx="50%" cy="40%" r="60%">
+                <stop offset="0%" stopColor="#a5b4fc" />
+                <stop offset="100%" stopColor="#4f46e5" />
+              </radialGradient>
+            </defs>
 
-          {/* Left Arm */}
-          <path
-            d="M28 69 Q15 77 20 92"
-            fill="none"
-            stroke="#4338ca"
-            strokeWidth="7"
-            strokeLinecap="round"
-          />
+            {/* Ground shadow */}
+            <ellipse cx="60" cy="111" rx="28" ry="5.5" fill="#0f172a" opacity="0.16" />
 
-          {/* Right Waving Arm */}
-          <g className={isWaving ? 'st-robot-wave' : ''}>
+            {/* Antenna */}
+            <line x1="60" y1="15" x2="60" y2="31" stroke="#4338ca" strokeWidth="4.2" strokeLinecap="round" />
+            <circle
+              cx="60"
+              cy="12"
+              r="6.2"
+              className="st-beacon-glow"
+              fill={mood === 'alarm' ? '#f59e0b' : mood === 'happy' || mood === 'poke' ? '#10b981' : '#6366f1'}
+            />
+
+            {/* Ears / Side caps */}
+            <rect x="18" y="43" width="9" height="22" rx="4.5" fill="#6366f1" />
+            <rect x="93" y="43" width="9" height="22" rx="4.5" fill="#6366f1" />
+
+            {/* Left Arm */}
             <path
-              d="M92 69 Q107 58 105 40"
+              d="M31 74 Q15 84 22 98"
               fill="none"
-              stroke="#4f46e5"
-              strokeWidth="7"
+              stroke="url(#stShellGrad)"
+              strokeWidth="9.5"
               strokeLinecap="round"
             />
-            <circle cx="105" cy="38" r="5.5" fill="#818cf8" />
-          </g>
+            <circle cx="22" cy="99" r="5.5" fill="#4f46e5" />
 
-          {/* Body */}
-          <rect x="38" y="66" width="44" height="32" rx="14" fill="#ffffff" stroke="#c7d2fe" strokeWidth="3" />
-          <circle cx="60" cy="82" r="6" fill={mood === 'focused' ? '#4f46e5' : '#e0e7ff'} />
+            {/* Right Waving Arm */}
+            <g className={isWaving ? 'st-robot-wave-3d' : ''}>
+              <path
+                d="M89 74 Q108 61 104 40"
+                fill="none"
+                stroke="url(#stShellGrad)"
+                strokeWidth="9.5"
+                strokeLinecap="round"
+              />
+              <circle cx="104" cy="38" r="6.5" fill="#6366f1" />
+            </g>
 
-          {/* Head */}
-          <rect x="25" y="29" width="70" height="46" rx="21" fill="#ffffff" stroke="#4f46e5" strokeWidth="3.5" />
+            {/* 3D Torso */}
+            <rect x="37" y="69" width="46" height="33" rx="15" fill="url(#stShellGrad)" stroke="#a5b4fc" strokeWidth="2.5" />
+            <circle cx="60" cy="86" r="8.5" fill="#1e1b4b" />
+            <circle cx="60" cy="86" r="5.5" fill="url(#stChestGlow)" />
+            <circle cx="58" cy="84" r="2" fill="#ffffff" opacity="0.85" />
 
-          {/* Cheeks */}
-          <ellipse cx="37" cy="60" rx="5.5" ry="3.2" fill="#fda4af" opacity={mood === 'happy' || mood === 'poke' ? '0.9' : '0.45'} />
-          <ellipse cx="83" cy="60" rx="5.5" ry="3.2" fill="#fda4af" opacity={mood === 'happy' || mood === 'poke' ? '0.9' : '0.45'} />
+            {/* 3D Head */}
+            <rect x="24" y="29" width="72" height="48" rx="22" fill="url(#stShellGrad)" stroke="#4f46e5" strokeWidth="3.2" />
+            {/* Top rim highlight */}
+            <path d="M40 34 Q60 30 80 34" fill="none" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" opacity="0.85" />
 
-          {/* Cute Glasses Frame */}
-          <g transform={`translate(${gx * 0.45}, ${gy * 0.35})`}>
-            <rect x="32" y="39" width="24" height="19" rx="7" fill="#eef2ff" stroke="#1e1b4b" strokeWidth="3" />
-            <rect x="64" y="39" width="24" height="19" rx="7" fill="#eef2ff" stroke="#1e1b4b" strokeWidth="3" />
-            <line x1="56" y1="47" x2="64" y2="47" stroke="#1e1b4b" strokeWidth="3" />
+            {/* Face Visor */}
+            <rect x="30" y="37" width="60" height="32" rx="15" fill="url(#stVisorGrad)" />
 
-            {/* Eyes / Expressions */}
-            {mood === 'happy' || mood === 'poke' ? (
-              <>
-                <path d="M39 50 Q44 43 49 50" fill="none" stroke="#1e1b4b" strokeWidth="3" strokeLinecap="round" />
-                <path d="M71 50 Q76 43 81 50" fill="none" stroke="#1e1b4b" strokeWidth="3" strokeLinecap="round" />
-              </>
-            ) : mood === 'alarm' ? (
-              <>
-                <circle cx="44" cy="48.5" r="5" fill="#f59e0b" />
-                <circle cx="76" cy="48.5" r="5" fill="#f59e0b" />
-                <circle cx="44" cy="48.5" r="2" fill="#1e1b4b" />
-                <circle cx="76" cy="48.5" r="2" fill="#1e1b4b" />
-              </>
+            {/* Cheeks */}
+            <ellipse cx="38" cy="62" rx="5.2" ry="2.8" fill="#fb7185" opacity={mood === 'happy' || mood === 'poke' ? '0.95' : '0.45'} />
+            <ellipse cx="82" cy="62" rx="5.2" ry="2.8" fill="#fb7185" opacity={mood === 'happy' || mood === 'poke' ? '0.95' : '0.45'} />
+
+            {/* Glasses + Eyes */}
+            <g transform={`translate(${gx * 0.55}, ${gy * 0.4})`}>
+              {/* Lenses */}
+              <rect x="32" y="40" width="24" height="19" rx="7" fill="url(#stGlassGrad)" stroke="#e0e7ff" strokeWidth="2.4" />
+              <rect x="64" y="40" width="24" height="19" rx="7" fill="url(#stGlassGrad)" stroke="#e0e7ff" strokeWidth="2.4" />
+              <line x1="56" y1="49" x2="64" y2="49" stroke="#e0e7ff" strokeWidth="2.8" />
+
+              {mood === 'happy' || mood === 'poke' ? (
+                <>
+                  <path d="M38 52 Q44 43 50 52" fill="none" stroke="#34d399" strokeWidth="3.4" strokeLinecap="round" />
+                  <path d="M70 52 Q76 43 82 52" fill="none" stroke="#34d399" strokeWidth="3.4" strokeLinecap="round" />
+                </>
+              ) : mood === 'alarm' ? (
+                <>
+                  <circle cx="44" cy="49.5" r="5.5" fill="#fbbf24" />
+                  <circle cx="76" cy="49.5" r="5.5" fill="#fbbf24" />
+                  <circle cx="44" cy="49.5" r="2.2" fill="#0f172a" />
+                  <circle cx="76" cy="49.5" r="2.2" fill="#0f172a" />
+                </>
+              ) : mood === 'focused' ? (
+                <>
+                  <rect x="38" y="47" width="12" height="4.5" rx="2.2" fill="#60a5fa" />
+                  <rect x="70" y="47" width="12" height="4.5" rx="2.2" fill="#60a5fa" />
+                </>
+              ) : (
+                <>
+                  <circle cx={44 + gx * 0.65} cy={49.5 + gy * 0.65} r="4.6" fill="#38bdf8" />
+                  <circle cx={76 + gx * 0.65} cy={49.5 + gy * 0.65} r="4.6" fill="#38bdf8" />
+                  <circle cx={45.8 + gx * 0.65} cy={47.5 + gy * 0.65} r="1.8" fill="#ffffff" />
+                  <circle cx={77.8 + gx * 0.65} cy={47.5 + gy * 0.65} r="1.8" fill="#ffffff" />
+                </>
+              )}
+            </g>
+
+            {/* LED Mouth */}
+            {mood === 'alarm' ? (
+              <circle cx="60" cy="64" r="4" fill="#fbbf24" />
+            ) : mood === 'nudging' ? (
+              <path d="M53 64.5 Q60 61 67 64.5" fill="none" stroke="#f59e0b" strokeWidth="2.6" strokeLinecap="round" />
             ) : (
-              <>
-                <circle cx={44 + gx * 0.65} cy={48.5 + gy * 0.65} r="4.3" fill="#1e1b4b" />
-                <circle cx={76 + gx * 0.65} cy={48.5 + gy * 0.65} r="4.3" fill="#1e1b4b" />
-                <circle cx={45.8 + gx * 0.65} cy={46.7 + gy * 0.65} r="1.5" fill="#ffffff" />
-                <circle cx={77.8 + gx * 0.65} cy={46.7 + gy * 0.65} r="1.5" fill="#ffffff" />
-              </>
+              <path d="M52 62.5 Q60 67.5 68 62.5" fill="none" stroke="#a5f3fc" strokeWidth="2.6" strokeLinecap="round" />
             )}
-          </g>
-
-          {/* Mouth */}
-          {mood === 'alarm' ? (
-            <circle cx="60" cy="64" r="4.5" fill="#f59e0b" />
-          ) : mood === 'nudging' ? (
-            <path d="M53 64 Q60 60 67 64" fill="none" stroke="#4f46e5" strokeWidth="2.8" strokeLinecap="round" />
-          ) : (
-            <path d="M52 62 Q60 69 68 62" fill="none" stroke="#4f46e5" strokeWidth="2.8" strokeLinecap="round" />
-          )}
-        </svg>
-      </button>
+          </svg>
+        </button>
+      </div>
     </div>
   );
 }
@@ -631,6 +793,7 @@ function SplashScreen({ onFinish, t, gaze }) {
   }, [onFinish]);
 
   function handleSkip() {
+    playUiSound('chirp');
     setFadingOut(true);
     window.setTimeout(() => onFinish(), 250);
   }
@@ -645,7 +808,16 @@ function SplashScreen({ onFinish, t, gaze }) {
       aria-live="polite"
     >
       <div className="mb-3 flex items-center justify-center">
-        <RobotBuddy mood="wave" gaze={gaze} size={118} />
+        <RobotBuddy
+          mood="wave"
+          gaze={gaze}
+          size={128}
+          bubbleText={t.botHi}
+          onPoke={(e) => {
+            e.stopPropagation();
+            playUiSound('chirp');
+          }}
+        />
       </div>
       <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{t.appName}</h1>
       <p className="mt-3 max-w-sm rounded-full bg-white/15 px-5 py-2 text-sm font-semibold tracking-wide text-indigo-50 ring-1 ring-white/25 sm:text-base">
@@ -668,7 +840,7 @@ function LanguagePickerModal({ onSelect, gaze }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
       <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl ring-1 ring-slate-200">
         <div className="mx-auto mb-2 flex justify-center">
-          <RobotBuddy mood="wave" gaze={gaze} size={88} />
+          <RobotBuddy mood="wave" gaze={gaze} size={94} />
         </div>
         <h2 className="text-xl font-bold text-slate-900">اختر اللغة · Choose Language</h2>
         <p className="mt-1.5 text-xs text-slate-500">
@@ -677,14 +849,14 @@ function LanguagePickerModal({ onSelect, gaze }) {
         <div className="mt-5 grid grid-cols-2 gap-3">
           <button
             type="button"
-            onClick={() => onSelect('ar')}
+            onClick={() => { playUiSound('chirp'); onSelect('ar'); }}
             className="rounded-2xl bg-indigo-600 px-4 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-700"
           >
             العربية
           </button>
           <button
             type="button"
-            onClick={() => onSelect('en')}
+            onClick={() => { playUiSound('chirp'); onSelect('en'); }}
             className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-bold text-slate-800 hover:bg-slate-100"
           >
             English
@@ -712,6 +884,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
   }, [pickerMode]);
 
   function handleSelectDay(dateKey) {
+    playUiSound('click');
     onSelectDate(dateKey);
     onClose();
   }
@@ -723,7 +896,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setPickerMode((m) => (m === 'month' ? 'days' : 'month'))}
+              onClick={() => { playUiSound('click'); setPickerMode((m) => (m === 'month' ? 'days' : 'month')); }}
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold ${pickerMode === 'month' ? 'bg-indigo-600 text-white' : 'text-slate-900 hover:bg-indigo-50'}`}
             >
               <span>{t.months[viewMonth]}</span>
@@ -731,7 +904,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
             </button>
             <button
               type="button"
-              onClick={() => setPickerMode((m) => (m === 'year' ? 'days' : 'year'))}
+              onClick={() => { playUiSound('click'); setPickerMode((m) => (m === 'year' ? 'days' : 'year')); }}
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold ${pickerMode === 'year' ? 'bg-indigo-600 text-white' : 'text-slate-900 hover:bg-indigo-50'}`}
             >
               <span>{viewYear}</span>
@@ -742,6 +915,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
             <button
               type="button"
               onClick={() => {
+                playUiSound('click');
                 setPickerMode('days');
                 if (viewMonth === 0) { setViewYear((y) => y - 1); setViewMonth(11); } else setViewMonth((m) => m - 1);
               }}
@@ -752,6 +926,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
             <button
               type="button"
               onClick={() => {
+                playUiSound('click');
                 setPickerMode('days');
                 if (viewMonth === 11) { setViewYear((y) => y + 1); setViewMonth(0); } else setViewMonth((m) => m + 1);
               }}
@@ -759,7 +934,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
             >
               <ChevronRight className="h-4 w-4" />
             </button>
-            <button type="button" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100">
+            <button type="button" onClick={() => { playUiSound('click'); onClose(); }} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -773,7 +948,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
                   key={name}
                   ref={idx === viewMonth ? activeItemRef : null}
                   type="button"
-                  onClick={() => { setViewMonth(idx); setPickerMode('days'); }}
+                  onClick={() => { playUiSound('click'); setViewMonth(idx); setPickerMode('days'); }}
                   className={`rounded-xl px-4 py-2.5 text-sm font-medium ${idx === viewMonth ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-white'}`}
                 >
                   {name}
@@ -791,7 +966,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
                   key={year}
                   ref={year === viewYear ? activeItemRef : null}
                   type="button"
-                  onClick={() => { setViewYear(year); setPickerMode('days'); }}
+                  onClick={() => { playUiSound('click'); setViewYear(year); setPickerMode('days'); }}
                   className={`rounded-xl px-4 py-2.5 text-sm font-medium ${year === viewYear ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-white'}`}
                 >
                   {year}
@@ -886,7 +1061,7 @@ function TodoForm({ onAdd, selectedDate, todayKey, selectedDateLabel, t }) {
         />
         <button
           type="button"
-          onClick={() => setShowTimerOptions((p) => !p)}
+          onClick={() => { playUiSound('click'); setShowTimerOptions((p) => !p); }}
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-3 text-xs font-medium shadow-sm ${
             configuredSeconds || showTimerOptions ? 'border-indigo-200 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600'
           }`}
@@ -911,6 +1086,7 @@ function TodoForm({ onAdd, selectedDate, todayKey, selectedDateLabel, t }) {
               key={preset.label}
               type="button"
               onClick={() => {
+                playUiSound('click');
                 const h = Math.floor(preset.minutes / 60);
                 const m = preset.minutes % 60;
                 setHours(h > 0 ? String(h) : '');
@@ -955,7 +1131,7 @@ function InsertBetweenForm({ orderNumber, onInsert, onCancel, t }) {
     >
       <div className="flex items-center justify-between text-xs font-semibold text-indigo-800">
         <span>{t.insertAfter}{orderNumber}</span>
-        <button type="button" onClick={onCancel} className="rounded p-0.5 text-indigo-500 hover:bg-indigo-100">
+        <button type="button" onClick={() => { playUiSound('click'); onCancel(); }} className="rounded p-0.5 text-indigo-500 hover:bg-indigo-100">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -983,6 +1159,7 @@ function InsertBetweenForm({ orderNumber, onInsert, onCancel, t }) {
             key={preset.label}
             type="button"
             onClick={() => {
+              playUiSound('click');
               const h = Math.floor(preset.minutes / 60);
               const m = preset.minutes % 60;
               setHours(h > 0 ? String(h) : '');
@@ -1012,7 +1189,7 @@ function FilterBar({ activeFilter, onSelectFilter, counts, onClearCompleted, t }
           <button
             key={f.id}
             type="button"
-            onClick={() => onSelectFilter(f.id)}
+            onClick={() => { playUiSound('click'); onSelectFilter(f.id); }}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${activeFilter === f.id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
           >
             <span>{t[f.key]}</span>
@@ -1021,7 +1198,7 @@ function FilterBar({ activeFilter, onSelectFilter, counts, onClearCompleted, t }
         ))}
       </div>
       {counts.completed > 0 && (
-        <button type="button" onClick={onClearCompleted} className="text-xs font-medium text-slate-500 hover:text-rose-600">
+        <button type="button" onClick={() => { playUiSound('click'); onClearCompleted(); }} className="text-xs font-medium text-slate-500 hover:text-rose-600">
           {t.clearCompleted} ({counts.completed})
         </button>
       )}
@@ -1079,6 +1256,7 @@ function TodoItem({
   const isPartiallyUsed = hasTimer && remaining < task.durationSeconds;
 
   function startEditing() {
+    playUiSound('click');
     const split = splitSecondsToInputs(task.durationSeconds);
     setDraftText(task.text);
     setDraftHours(split.hours);
@@ -1091,6 +1269,7 @@ function TodoItem({
     e.preventDefault();
     const trimmed = draftText.trim();
     if (!trimmed) { setIsEditing(false); return; }
+    playUiSound('add');
     onEdit(task.id, trimmed, inputsToSeconds(draftHours, draftMinutes));
     setIsEditing(false);
   }
@@ -1114,7 +1293,7 @@ function TodoItem({
             <div className="mt-1 flex flex-col">
               <button
                 type="button"
-                onClick={() => onMoveUp(task.id)}
+                onClick={() => { playUiSound('click'); onMoveUp(task.id); }}
                 disabled={!canMoveUp}
                 aria-label="Move task up"
                 className="rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-25"
@@ -1123,7 +1302,7 @@ function TodoItem({
               </button>
               <button
                 type="button"
-                onClick={() => onMoveDown(task.id)}
+                onClick={() => { playUiSound('click'); onMoveDown(task.id); }}
                 disabled={!canMoveDown}
                 aria-label="Move task down"
                 className="-mt-0.5 rounded p-0.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 active:scale-95 disabled:opacity-25"
@@ -1155,7 +1334,7 @@ function TodoItem({
                   <span>m</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button type="button" onClick={() => setIsEditing(false)} className="rounded-lg px-2.5 py-1 text-xs text-slate-500">{t.cancel}</button>
+                  <button type="button" onClick={() => { playUiSound('click'); setIsEditing(false); }} className="rounded-lg px-2.5 py-1 text-xs text-slate-500">{t.cancel}</button>
                   <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white"><Check className="h-3.5 w-3.5" />{t.save}</button>
                 </div>
               </div>
@@ -1167,7 +1346,7 @@ function TodoItem({
                 <div className="flex shrink-0 items-center gap-0.5">
                   <button
                     type="button"
-                    onClick={() => onToggleInsertAfter(task.id)}
+                    onClick={() => { playUiSound('click'); onToggleInsertAfter(task.id); }}
                     title={t.insert}
                     aria-label="Insert new task below"
                     className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${isInsertingAfter ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400 hover:bg-indigo-50 hover:text-indigo-600'}`}
@@ -1175,10 +1354,10 @@ function TodoItem({
                     <ListPlus className="h-4 w-4" />
                   </button>
                   {!hasTimer && !task.completed && (
-                    <button type="button" onClick={() => setShowQuickTimer((p) => !p)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Timer className="h-4 w-4" /></button>
+                    <button type="button" onClick={() => { playUiSound('click'); setShowQuickTimer((p) => !p); }} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Timer className="h-4 w-4" /></button>
                   )}
                   <button type="button" onClick={startEditing} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Pencil className="h-4 w-4" /></button>
-                  <button type="button" onClick={() => onDelete(task.id)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => { playUiSound('click'); onDelete(task.id); }} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
 
@@ -1194,7 +1373,7 @@ function TodoItem({
                     </button>
                   )}
                   {isPartiallyUsed && (
-                    <button type="button" onClick={() => onResetTimer(task.id)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500">
+                    <button type="button" onClick={() => { playUiSound('timer'); onResetTimer(task.id); }} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500">
                       <RotateCcw className="h-3 w-3" /><span>{t.reset}</span>
                     </button>
                   )}
@@ -1207,11 +1386,11 @@ function TodoItem({
               {showQuickTimer && !hasTimer && !task.completed && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 p-2">
                   {TIMER_PRESETS_MINUTES.map((preset) => (
-                    <button key={preset.label} type="button" onClick={() => { onSetTimer(task.id, preset.minutes * 60); setShowQuickTimer(false); }} className="rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+                    <button key={preset.label} type="button" onClick={() => { playUiSound('timer'); onSetTimer(task.id, preset.minutes * 60); setShowQuickTimer(false); }} className="rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
                       {preset.label}
                     </button>
                   ))}
-                  <button type="button" onClick={() => setShowQuickTimer(false)} className="ms-auto text-[11px] text-slate-400">{t.close}</button>
+                  <button type="button" onClick={() => { playUiSound('click'); setShowQuickTimer(false); }} className="ms-auto text-[11px] text-slate-400">{t.close}</button>
                 </div>
               )}
             </>
@@ -1250,7 +1429,7 @@ export default function App() {
 
   const [robotGaze, setRobotGaze] = useState({ x: 0, y: 0 });
   const [robotReaction, setRobotReaction] = useState(null);
-  const [robotAnchorIndex, setRobotAnchorIndex] = useState(0);
+  const [robotWaypointIdx, setRobotWaypointIdx] = useState(0);
   const reactionTimeoutRef = useRef(null);
   const lastMoveTimeRef = useRef(0);
 
@@ -1259,7 +1438,8 @@ export default function App() {
   const copyRef = useRef(t);
   copyRef.current = t;
 
-  function triggerRobotReaction(mood, durationMs = 2000) {
+  function triggerRobotReaction(mood, durationMs = 2000, soundType = null) {
+    if (soundType) playUiSound(soundType);
     setRobotReaction(mood);
     if (reactionTimeoutRef.current) window.clearTimeout(reactionTimeoutRef.current);
     reactionTimeoutRef.current = window.setTimeout(() => {
@@ -1275,8 +1455,8 @@ export default function App() {
 
   useEffect(() => {
     const roamInterval = window.setInterval(() => {
-      setRobotAnchorIndex((idx) => (idx + 1) % ROBOT_ANCHORS.length);
-    }, 6500);
+      setRobotWaypointIdx((idx) => (idx + 1) % ROBOT_WAYPOINTS.length);
+    }, 4800);
     return () => window.clearInterval(roamInterval);
   }, []);
 
@@ -1295,7 +1475,7 @@ export default function App() {
 
     function onPointerMove(e) {
       const now = Date.now();
-      if (now - lastMoveTimeRef.current < 80) return;
+      if (now - lastMoveTimeRef.current < 75) return;
       lastMoveTimeRef.current = now;
       updateGaze(e.clientX, e.clientY);
     }
@@ -1328,7 +1508,7 @@ export default function App() {
     if (!loadSavedLanguage()) {
       setShowLanguagePicker(true);
     } else {
-      triggerRobotReaction('wave', 2200);
+      triggerRobotReaction('wave', 2200, 'chirp');
     }
   }
 
@@ -1336,7 +1516,7 @@ export default function App() {
     setLanguage(nextLang);
     try { window.localStorage.setItem(LANG_STORAGE_KEY, nextLang); } catch {}
     setShowLanguagePicker(false);
-    triggerRobotReaction('happy', 2000);
+    triggerRobotReaction('happy', 2000, 'chirp');
   }
 
   function toggleLanguage() {
@@ -1440,6 +1620,7 @@ export default function App() {
   }, [activeTaskId, activeEndTime, lastFocusedTaskId]);
 
   async function handleEnableNotifications() {
+    playUiSound('click');
     try { unlockAlarmAudio(); } catch {}
     const native = getNativePlugins();
     if (native && native.CountdownNotification && native.CountdownNotification.requestNotificationPermission) {
@@ -1482,7 +1663,7 @@ export default function App() {
       durationSeconds: durationSeconds ?? null,
       remainingSeconds: durationSeconds ?? null,
     }]);
-    triggerRobotReaction('happy', 1800);
+    triggerRobotReaction('happy', 1900, 'add');
   }
 
   function handleInsertAfterTask(afterTaskId, text, durationSeconds) {
@@ -1503,7 +1684,7 @@ export default function App() {
       return next;
     });
     setInsertAfterId(null);
-    triggerRobotReaction('happy', 1800);
+    triggerRobotReaction('happy', 1900, 'add');
   }
 
   function findNextIncompleteTask(currentTasks, dateKey, afterTaskId) {
@@ -1517,13 +1698,15 @@ export default function App() {
     const willComplete = !target.completed;
     setTasks((prev) => prev.map((tItem) => (tItem.id === id ? { ...tItem, completed: willComplete } : tItem)));
     if (willComplete) {
-      triggerRobotReaction('happy', 2200);
+      triggerRobotReaction('happy', 2200, 'complete');
       stopFinishAlarm();
       if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
       if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
       if (finishedBannerText === target.text) setFinishedBannerText(null);
       const nextTask = findNextIncompleteTask(tasks, target.date, id);
       setNextPromptTaskId(nextTask ? nextTask.id : null);
+    } else {
+      playUiSound('click');
     }
   }
 
@@ -1590,6 +1773,7 @@ export default function App() {
     const target = tasks.find((tItem) => tItem.id === id);
     if (!target || target.durationSeconds === null) return;
     if (activeTaskId === id) {
+      playUiSound('timer');
       const pausedRemaining = activeEndTime ? Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000)) : target.remainingSeconds;
       setTasks((prev) => prev.map((tItem) => (tItem.id === id ? { ...tItem, remainingSeconds: pausedRemaining } : tItem)));
       setActiveTaskId(null); setActiveEndTime(null);
@@ -1604,7 +1788,7 @@ export default function App() {
       setActiveTaskId(id); setActiveEndTime(nextEnd); setLastFocusedTaskId(id);
       try { saveTimerEnd(durationMs); } catch {}
       startLiveTimerAlert(target.text, nextEnd, secondsToRun, t);
-      triggerRobotReaction('focused', 2200);
+      triggerRobotReaction('focused', 2200, 'timer');
     }
   }
 
@@ -1630,7 +1814,7 @@ export default function App() {
     setTasks((prev) => prev.map((tItem) => (tItem.id === taskId ? { ...tItem, completed: true } : tItem)));
     setActiveTaskId(null); setActiveEndTime(null); setLastFocusedTaskId(null); setFinishedBannerText(null);
     stopLiveTimerAlert();
-    triggerRobotReaction('happy', 2200);
+    triggerRobotReaction('happy', 2200, 'complete');
     if (nextTask && nextTask.durationSeconds !== null) {
       const nextSeconds = nextTask.remainingSeconds === 0 ? nextTask.durationSeconds : nextTask.remainingSeconds;
       const durationMs = nextSeconds * 1000;
@@ -1647,7 +1831,7 @@ export default function App() {
     setTasks((prev) => prev.map((tItem) => (!tItem.completed && tItem.date < todayKey ? { ...tItem, date: todayKey } : tItem)));
     setSelectedDate(todayKey);
     setReminderDismissed(true);
-    triggerRobotReaction('happy', 2000);
+    triggerRobotReaction('happy', 2000, 'complete');
   }
 
   const tasksByDate = tasks.reduce((acc, tItem) => {
@@ -1682,6 +1866,18 @@ export default function App() {
         ? 'nudging'
         : 'watching';
   const currentRobotMood = robotReaction || baseRobotMood;
+  const bubbleText =
+    currentRobotMood === 'poke'
+      ? t.botPoke
+      : currentRobotMood === 'happy'
+        ? t.botHappy
+        : currentRobotMood === 'focused'
+          ? t.botFocused
+          : currentRobotMood === 'alarm'
+            ? t.botAlarm
+            : currentRobotMood === 'nudging'
+              ? t.botNudging
+              : t.botWatching;
 
   return (
     <div
@@ -1696,7 +1892,7 @@ export default function App() {
       <div className="mx-auto max-w-2xl">
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3">
-            <button type="button" onClick={() => setIsCalendarOpen(true)} className="relative inline-flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200/80">
+            <button type="button" onClick={() => { playUiSound('click'); setIsCalendarOpen(true); }} className="relative inline-flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200/80">
               <Calendar className="h-4 w-4 text-indigo-600" />
               <span>{formatShortDate(selectedDate, t)}</span>
               {overdueTasks.length > 0 && (
@@ -1744,9 +1940,9 @@ export default function App() {
               </button>
             )}
             <div className="flex items-center gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200/70" dir="ltr">
-              <button type="button" onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronLeft className="h-4 w-4" /></button>
-              <button type="button" onClick={() => setSelectedDate(todayKey)} className={`rounded-lg px-2 py-1 text-xs font-medium ${selectedDate === todayKey ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600'}`}>{t.today}</button>
-              <button type="button" onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronRight className="h-4 w-4" /></button>
+              <button type="button" onClick={() => { playUiSound('click'); setSelectedDate((d) => shiftDateKey(d, -1)); }} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronLeft className="h-4 w-4" /></button>
+              <button type="button" onClick={() => { playUiSound('click'); setSelectedDate(todayKey); }} className={`rounded-lg px-2 py-1 text-xs font-medium ${selectedDate === todayKey ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600'}`}>{t.today}</button>
+              <button type="button" onClick={() => { playUiSound('click'); setSelectedDate((d) => shiftDateKey(d, 1)); }} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronRight className="h-4 w-4" /></button>
             </div>
           </div>
         </header>
@@ -1760,9 +1956,9 @@ export default function App() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              {earliestOverdueDate && <button type="button" onClick={() => setSelectedDate(earliestOverdueDate)} className="rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">{t.review}</button>}
+              {earliestOverdueDate && <button type="button" onClick={() => { playUiSound('click'); setSelectedDate(earliestOverdueDate); }} className="rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">{t.review}</button>}
               <button type="button" onClick={handleMoveOverdueToToday} className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-medium text-white">{t.moveToToday}</button>
-              <button type="button" onClick={() => setReminderDismissed(true)} className="rounded-lg p-1 text-amber-600"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => { playUiSound('click'); setReminderDismissed(true); }} className="rounded-lg p-1 text-amber-600"><X className="h-4 w-4" /></button>
             </div>
           </div>
         )}
@@ -1774,7 +1970,7 @@ export default function App() {
             </p>
             <button
               type="button"
-              onClick={() => { setFinishedBannerText(null); stopFinishAlarm(); }}
+              onClick={() => { playUiSound('click'); setFinishedBannerText(null); stopFinishAlarm(); }}
               className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white"
             >
               {t.stopAlarm}
@@ -1811,9 +2007,10 @@ export default function App() {
                     setActiveTaskId(nextPromptTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextPromptTask.id); setNextPromptTaskId(null);
                     try { saveTimerEnd(durationMs); } catch {}
                     startLiveTimerAlert(nextPromptTask.text, nextEnd, 1800, t);
+                    triggerRobotReaction('focused', 2200, 'timer');
                   }} className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white">{t.start30m}</button>
                 )}
-                <button type="button" onClick={() => setNextPromptTaskId(null)} className="rounded-lg p-1 text-indigo-400"><X className="h-4 w-4" /></button>
+                <button type="button" onClick={() => { playUiSound('click'); setNextPromptTaskId(null); }} className="rounded-lg p-1 text-indigo-400"><X className="h-4 w-4" /></button>
               </div>
             </div>
           )}
@@ -1879,20 +2076,21 @@ export default function App() {
 
         <footer className="mt-4 flex flex-wrap items-center justify-center gap-2 text-center text-xs text-slate-400">
           <span>{t.footerSaved}</span>
-          <button type="button" onClick={() => setShowSplash(true)} className="font-medium text-indigo-500 underline">{t.replayIntro}</button>
+          <button type="button" onClick={() => { playUiSound('click'); setShowSplash(true); }} className="font-medium text-indigo-500 underline">{t.replayIntro}</button>
         </footer>
       </div>
 
       {!showSplash && !showLanguagePicker && (
         <RobotBuddy
           floating
-          anchor={ROBOT_ANCHORS[robotAnchorIndex]}
+          position={ROBOT_WAYPOINTS[robotWaypointIdx]}
           mood={currentRobotMood}
           gaze={robotGaze}
-          size={74}
+          bubbleText={bubbleText}
+          size={84}
           onPoke={() => {
-            triggerRobotReaction('poke', 1800);
-            setRobotAnchorIndex((idx) => (idx + 1) % ROBOT_ANCHORS.length);
+            triggerRobotReaction('poke', 1900, 'chirp');
+            setRobotWaypointIdx((idx) => (idx + 1) % ROBOT_WAYPOINTS.length);
           }}
         />
       )}
