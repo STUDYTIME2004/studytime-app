@@ -6,7 +6,9 @@ export function unlockAlarmAudio() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     if (!audioCtx) audioCtx = new Ctx();
-    if (audioCtx.state === "suspended") audioCtx.resume();
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
   } catch (_) {}
 }
 
@@ -15,27 +17,40 @@ export function playAlarmChime() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     if (!audioCtx) audioCtx = new Ctx();
-    if (audioCtx.state === "suspended") audioCtx.resume();
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
 
     const now = audioCtx.currentTime;
-    [880, 1174.66, 880].forEach((freq, idx) => {
+    const notes = [880, 1174.66, 880, 1174.66];
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.24;
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + idx * 0.22);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.22);
-      gain.gain.exponentialRampToValueAtTime(0.25, now + idx * 0.22 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.22 + 0.2);
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.28, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.21);
       osc.connect(gain);
       gain.connect(audioCtx.destination);
-      osc.start(now + idx * 0.22);
-      osc.stop(now + idx * 0.22 + 0.21);
+      osc.start(start);
+      osc.stop(start + 0.22);
     });
   } catch (_) {}
 }
 
 export function saveTimerEnd(durationMs) {
-  localStorage.setItem(ALARM_KEY, String(Date.now() + durationMs));
+  const safeMs = Math.max(0, Number(durationMs) || 0);
+  localStorage.setItem(ALARM_KEY, String(Date.now() + safeMs));
+}
+
+export function getRemainingSavedMs() {
+  const raw = localStorage.getItem(ALARM_KEY);
+  if (!raw) return null;
+  const endMs = Number(raw);
+  if (!Number.isFinite(endMs)) return null;
+  return endMs - Date.now();
 }
 
 export function clearTimerEnd() {
