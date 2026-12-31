@@ -268,14 +268,21 @@ jobs:
           cat << 'JAVA' > android/app/src/main/java/com/uokcom/studytime/CountdownNotificationPlugin.java
           package com.uokcom.studytime;
 
+          import android.Manifest;
           import android.app.AlarmManager;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
           import android.app.PendingIntent;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
           import android.os.Build;
+          import android.provider.Settings;
+          import androidx.core.app.ActivityCompat;
           import androidx.core.app.NotificationCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.JSObject;
           import com.getcapacitor.Plugin;
           import com.getcapacitor.PluginCall;
           import com.getcapacitor.PluginMethod;
@@ -284,6 +291,7 @@ jobs:
           @CapacitorPlugin(name = "CountdownNotification")
           public class CountdownNotificationPlugin extends Plugin {
               private static final int ALARM_REQUEST_CODE = 202699;
+              private static final int REQ_POST_NOTIFICATIONS = 202677;
 
               private void ensureLiveChannel(Context ctx) {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -326,6 +334,61 @@ jobs:
                       );
                       am.cancel(pi);
                   }
+              }
+
+              @PluginMethod
+              public void checkNotificationPermission(PluginCall call) {
+                  Context ctx = getContext();
+                  boolean granted = true;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                          == PackageManager.PERMISSION_GRANTED;
+                  }
+                  JSObject ret = new JSObject();
+                  ret.put("granted", granted);
+                  call.resolve(ret);
+              }
+
+              @PluginMethod
+              public void requestNotificationPermission(PluginCall call) {
+                  Context ctx = getContext();
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                              != PackageManager.PERMISSION_GRANTED) {
+                          ActivityCompat.requestPermissions(
+                              getActivity(),
+                              new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                              REQ_POST_NOTIFICATIONS
+                          );
+                      }
+                  }
+                  boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                      || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                          == PackageManager.PERMISSION_GRANTED;
+                  JSObject ret = new JSObject();
+                  ret.put("granted", granted);
+                  call.resolve(ret);
+              }
+
+              @PluginMethod
+              public void openNotificationSettings(PluginCall call) {
+                  try {
+                      Context ctx = getContext();
+                      Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                      intent.putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName());
+                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      ctx.startActivity(intent);
+                  } catch (Exception ignored) {
+                      try {
+                          Context ctx = getContext();
+                          Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                          intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          ctx.startActivity(intent);
+                      } catch (Exception ignored2) {
+                      }
+                  }
+                  call.resolve();
               }
 
               @PluginMethod
