@@ -98,6 +98,7 @@ const COPY = {
     notifFinishedTitle: 'StudyTime — Finished!',
     notifFinishedBody: 'Time is up for',
     notifMissedBody: 'Your study timer finished while your device was away.',
+    iosHint: 'On iPhone/iPad: Add to Home Screen & allow Notifications for lock-screen alerts.',
     sample1: 'Deep focus session (try starting the 2hr countdown)',
     sample2: 'Practice React props and useEffect cleanup',
     sample3: 'Quick untimed task (timers are optional)',
@@ -180,6 +181,7 @@ const COPY = {
     notifFinishedTitle: 'StudyTime — انتهى الوقت!',
     notifFinishedBody: 'انتهى وقت',
     notifMissedBody: 'انتهى مؤقت الدراسة أثناء قفل الجهاز أو الخروج من التطبيق.',
+    iosHint: 'على الآيفون: أضف التطبيق للشاشة الرئيسية وفعّل الإشعارات لتنبيهات شاشة القفل.',
     sample1: 'جلسة تركيز عميق (جرّب مؤقت الساعتين)',
     sample2: 'مراجعة محاضرات الجراحة والـ OSCE',
     sample3: 'مهمة سريعة بدون مؤقت',
@@ -203,6 +205,13 @@ const COPY = {
   },
 };
 
+const SAMPLE_ID_MAP = {
+  'starter-1': 'sample1',
+  'starter-2': 'sample2',
+  'starter-3': 'sample3',
+  'starter-prev-1': 'samplePrev',
+};
+
 const FILTERS = [
   { id: 'all', key: 'all' },
   { id: 'active', key: 'active' },
@@ -216,7 +225,6 @@ const TIMER_PRESETS_MINUTES = [
   { label: '2h', minutes: 120 },
 ];
 
-// Always-visible safe edge positions (no hiding behind task blocks)
 const ROBOT_SPOTS = [
   { x: 0.85, y: 0.86 },
   { x: 0.15, y: 0.86 },
@@ -462,8 +470,8 @@ function saveActiveTimerState(taskId, endTime) {
 
 function playFinishChime() {
   try { unlockAlarmAudio(); } catch {}
+  try { getUiAudioContext(); } catch {}
   try { playAlarmChime(); } catch {}
-  // Keep Android's extra punchy chime; avoid double-oscillator conflict on iOS Safari
   if (isIOSDevice()) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -589,6 +597,20 @@ function createSampleTasks(lang = 'en') {
   ];
 }
 
+function translateSampleTasks(prevTasks, nextLang) {
+  const targetCopy = COPY[nextLang] || COPY.en;
+  const allSampleTexts = new Set(
+    Object.values(COPY).flatMap((c) => [c.sample1, c.sample2, c.sample3, c.samplePrev])
+  );
+  return prevTasks.map((task) => {
+    const sampleKey = SAMPLE_ID_MAP[task.id];
+    if (sampleKey && allSampleTexts.has(task.text)) {
+      return { ...task, text: targetCopy[sampleKey] };
+    }
+    return task;
+  });
+}
+
 function normalizeTask(task, fallbackDate) {
   const duration = typeof task.durationSeconds === 'number' && task.durationSeconds > 0 ? task.durationSeconds : null;
   const remaining = duration === null
@@ -616,13 +638,14 @@ function loadSavedTasks() {
       if (legacy) {
         const parsedLegacy = JSON.parse(legacy);
         if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
-          return parsedLegacy.map((t) => normalizeTask(t, today));
+          return translateSampleTasks(parsedLegacy.map((t) => normalizeTask(t, today)), initialLang);
         }
       }
       return createSampleTasks(initialLang);
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map((t) => normalizeTask(t, today)) : createSampleTasks(initialLang);
+    const normalized = Array.isArray(parsed) ? parsed.map((t) => normalizeTask(t, today)) : createSampleTasks(initialLang);
+    return translateSampleTasks(normalized, initialLang);
   } catch {
     return createSampleTasks(initialLang);
   }
@@ -630,7 +653,7 @@ function loadSavedTasks() {
 
 function RobotBuddy({
   gender = 'male',
-  gesture = 'thinking', // 'wave' | 'thinking' | 'pointing' | 'happy' | 'alarm' | 'poke'
+  gesture = 'thinking',
   gaze = { x: 0, y: 0 },
   size = 86,
   floating = false,
@@ -726,9 +749,9 @@ function RobotBuddy({
                 <stop offset="0%" stopColor="#334155" />
                 <stop offset="100%" stopColor="#0f172a" />
               </linearGradient>
-              <linearGradient id="stFemaleOutfit" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#f472b6" />
-                <stop offset="100%" stopColor="#db2777" />
+              <linearGradient id="stLabCoat" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="100%" stopColor="#e2e8f0" />
               </linearGradient>
               <linearGradient id="stHairGrad" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" stopColor="#451a03" />
@@ -740,10 +763,8 @@ function RobotBuddy({
               </linearGradient>
             </defs>
 
-            {/* Shadow */}
             <ellipse cx="60" cy="126" rx="26" ry="5" fill="#0f172a" opacity="0.16" />
 
-            {/* Female Long Back Hair */}
             {isFemale && (
               <path
                 d="M22 44 Q14 78 24 102 Q36 96 42 74 L78 74 Q84 96 96 102 Q106 78 98 44 Q60 12 22 44 Z"
@@ -751,7 +772,6 @@ function RobotBuddy({
               />
             )}
 
-            {/* Articulated Legs & Shoes */}
             <g className={isRunning ? 'st-bot-leg-l' : ''}>
               <rect x="44" y="96" width="8" height="16" rx="4" fill="#334155" />
               <path
@@ -771,18 +791,16 @@ function RobotBuddy({
               />
             </g>
 
-            {/* Clothes / Torso */}
             {isFemale ? (
               <>
-                <path d="M36 72 Q60 66 84 72 L94 102 Q60 109 26 102 Z" fill="url(#stFemaleOutfit)" stroke="#fbcfe8" strokeWidth="2" />
-                <path d="M46 72 Q60 80 74 72" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
-                <circle cx="60" cy="82" r="2.6" fill="#fbcfe8" />
-                <circle cx="60" cy="90" r="2.6" fill="#fbcfe8" />
+                <path d="M33 72 Q60 67 87 72 L92 103 Q60 109 28 103 Z" fill="url(#stLabCoat)" stroke="#cbd5e1" strokeWidth="2" />
+                <path d="M51 71 L60 89 L69 71 Z" fill="#f472b6" />
+                <line x1="60" y1="73" x2="60" y2="103" stroke="#94a3b8" strokeWidth="1.5" />
+                <rect x="67" y="84" width="11" height="9" rx="1.5" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.2" />
               </>
             ) : (
               <>
                 <path d="M34 72 Q60 67 86 72 L89 101 Q60 106 31 101 Z" fill="url(#stMaleJacket)" stroke="#64748b" strokeWidth="2" />
-                {/* White shirt + cool tie */}
                 <path d="M51 71 L60 88 L69 71 Z" fill="#f8fafc" />
                 <path d="M58 72 L62 72 L63 85 L60 90 L57 85 Z" fill="#ef4444" />
                 <line x1="48" y1="73" x2="48" y2="100" stroke="#475569" strokeWidth="1.5" />
@@ -790,43 +808,38 @@ function RobotBuddy({
               </>
             )}
 
-            {/* Left Arm (Points when focusing) */}
             <g className={isPointing ? 'st-bot-point' : ''}>
               {isPointing ? (
                 <>
-                  <path d="M34 76 L11 72" fill="none" stroke={isFemale ? '#ec4899' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
-                  <circle cx="9" cy="72" r="4.8" fill="#f8fafc" stroke={isFemale ? '#db2777' : '#334155'} strokeWidth="1.6" />
+                  <path d="M34 76 L11 72" fill="none" stroke={isFemale ? '#cbd5e1' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
+                  <circle cx="9" cy="72" r="4.8" fill="#f8fafc" stroke={isFemale ? '#94a3b8' : '#334155'} strokeWidth="1.6" />
                 </>
               ) : (
                 <>
-                  <path d="M34 76 Q18 85 22 97" fill="none" stroke={isFemale ? '#ec4899' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
-                  <circle cx="22" cy="98" r="5" fill="#f8fafc" stroke={isFemale ? '#db2777' : '#334155'} strokeWidth="1.6" />
+                  <path d="M34 76 Q18 85 22 97" fill="none" stroke={isFemale ? '#cbd5e1' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
+                  <circle cx="22" cy="98" r="5" fill="#f8fafc" stroke={isFemale ? '#94a3b8' : '#334155'} strokeWidth="1.6" />
                 </>
               )}
             </g>
 
-            {/* Right Arm (Waves on welcome/overdue, scratches head when thinking) */}
             {isScratching ? (
               <g className="st-bot-scratch">
-                <path d="M86 76 Q105 60 88 35" fill="none" stroke={isFemale ? '#ec4899' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
-                <circle cx="87" cy="34" r="5.2" fill="#f8fafc" stroke={isFemale ? '#db2777' : '#334155'} strokeWidth="1.6" />
+                <path d="M86 76 Q105 60 88 35" fill="none" stroke={isFemale ? '#cbd5e1' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
+                <circle cx="87" cy="34" r="5.2" fill="#f8fafc" stroke={isFemale ? '#94a3b8' : '#334155'} strokeWidth="1.6" />
               </g>
             ) : (
               <g className={isWaving ? 'st-bot-wave' : ''}>
-                <path d="M86 76 Q106 62 103 42" fill="none" stroke={isFemale ? '#ec4899' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
-                <circle cx="103" cy="40" r="5.5" fill="#f8fafc" stroke={isFemale ? '#db2777' : '#334155'} strokeWidth="1.6" />
+                <path d="M86 76 Q106 62 103 42" fill="none" stroke={isFemale ? '#cbd5e1' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
+                <circle cx="103" cy="40" r="5.5" fill="#f8fafc" stroke={isFemale ? '#94a3b8' : '#334155'} strokeWidth="1.6" />
               </g>
             )}
 
-            {/* Antenna */}
             <line x1="60" y1="11" x2="60" y2="27" stroke={isFemale ? '#ec4899' : '#334155'} strokeWidth="3.2" strokeLinecap="round" />
             <circle cx="60" cy="9" r="4.8" fill={gesture === 'alarm' ? '#f59e0b' : '#10b981'} />
 
-            {/* Rounded Head */}
             <rect x="25" y="28" width="70" height="44" rx="21" fill="url(#stHeadGrad)" stroke={isFemale ? '#ec4899' : '#334155'} strokeWidth="2.8" />
             <path d="M40 33 Q60 29 80 33" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.9" />
 
-            {/* Female Bangs & Bow */}
             {isFemale && (
               <>
                 <path d="M27 42 Q42 22 60 32 Q78 22 93 42 Q78 30 60 37 Q42 30 27 42 Z" fill="url(#stHairGrad)" />
@@ -838,11 +851,9 @@ function RobotBuddy({
               </>
             )}
 
-            {/* Cheeks */}
             <ellipse cx="36" cy="58" rx="5.5" ry="3.2" fill="#fb7185" opacity={isFemale ? '0.85' : '0.5'} />
             <ellipse cx="84" cy="58" rx="5.5" ry="3.2" fill="#fb7185" opacity={isFemale ? '0.85' : '0.5'} />
 
-            {/* Glasses + Eyes */}
             <g transform={`translate(${gx * 0.55}, ${gy * 0.4})`}>
               <rect x="32" y="38" width="24" height="18" rx="8" fill="url(#stLensGrad)" stroke="#1e293b" strokeWidth="2.6" />
               <rect x="64" y="38" width="24" height="18" rx="8" fill="url(#stLensGrad)" stroke="#1e293b" strokeWidth="2.6" />
@@ -870,7 +881,6 @@ function RobotBuddy({
               )}
             </g>
 
-            {/* Male Mustache */}
             {!isFemale && (
               <path
                 d="M47 60 Q54 55 60 60 Q66 55 73 60 Q67 64 60 61 Q53 64 47 60 Z"
@@ -878,7 +888,6 @@ function RobotBuddy({
               />
             )}
 
-            {/* Mouth */}
             {gesture === 'alarm' ? (
               <circle cx="60" cy="64.5" r="3.8" fill="#f59e0b" />
             ) : (
@@ -1559,6 +1568,7 @@ export default function App() {
     if (isNative) return 'unknown';
     try { return typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'; } catch { return 'unsupported'; }
   });
+  const [showIosHint, setShowIosHint] = useState(false);
   const [insertAfterId, setInsertAfterId] = useState(null);
 
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -1614,7 +1624,16 @@ export default function App() {
     return () => window.clearInterval(roamInterval);
   }, []);
 
-  // iOS/Web safety net: keep re-chiming gently while the Stop Alarm banner is open
+  // Unlock Web Audio on the very first touch/click anywhere (crucial for iOS Safari)
+  useEffect(() => {
+    const unlockOnce = () => {
+      try { unlockAlarmAudio(); } catch {}
+      try { getUiAudioContext(); } catch {}
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    return () => window.removeEventListener('pointerdown', unlockOnce);
+  }, []);
+
   useEffect(() => {
     if (!finishedBannerText) return;
     const repeatId = window.setInterval(() => {
@@ -1682,6 +1701,7 @@ export default function App() {
   function handleSelectLanguage(nextLang) {
     setLanguage(nextLang);
     try { window.localStorage.setItem(LANG_STORAGE_KEY, nextLang); } catch {}
+    setTasks((prev) => translateSampleTasks(prev, nextLang));
     setShowLanguagePicker(false);
     if (!loadSavedRobotGender()) {
       setShowGenderPicker(true);
@@ -1790,11 +1810,13 @@ export default function App() {
     const onVis = () => { if (document.visibilityState === 'visible') syncRemainingTime(); };
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', syncRemainingTime);
+    window.addEventListener('pageshow', syncRemainingTime);
 
     return () => {
       if (intervalId) window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', syncRemainingTime);
+      window.removeEventListener('pageshow', syncRemainingTime);
     };
   }, [activeTaskId, activeEndTime, lastFocusedTaskId]);
 
@@ -1815,17 +1837,25 @@ export default function App() {
       } catch {}
     }
     try {
-      if (!('Notification' in window)) return;
+      if (!('Notification' in window)) {
+        if (isIOSDevice()) setShowIosHint(true);
+        return;
+      }
       const result = await Notification.requestPermission();
       setNotifStatus(result);
-    } catch {}
+      if (result !== 'granted' && isIOSDevice()) {
+        setShowIosHint(true);
+      }
+    } catch {
+      if (isIOSDevice()) setShowIosHint(true);
+    }
   }
 
-  function handleTestAlarm() {
+  async function handleTestAlarm() {
     try { unlockAlarmAudio(); } catch {}
     triggerRobotReaction('alarm', 3000);
     playFinishChime();
-    showAppNotification(t.notifFinishedTitle, t.notifMissedBody, {
+    await showAppNotification(t.notifFinishedTitle, t.notifMissedBody, {
       tag: 'studytime-finish',
       renotify: true,
     });
@@ -2034,7 +2064,6 @@ export default function App() {
   const selectedDateLabel = formatDateHeading(selectedDate, t);
   const headerTitle = t.dir === 'rtl' ? `${t.goalsLabel} ${selectedDateLabel}` : `${selectedDateLabel}'s ${t.goalsLabel}`;
 
-  // Context-aware gestures: wave only on welcome/overdue, point while focusing, scratch head otherwise
   const baseGesture = finishedBannerText
     ? 'alarm'
     : activeTaskId
@@ -2132,6 +2161,13 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {showIosHint && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-indigo-900 shadow-sm">
+            <p className="text-xs font-medium sm:text-sm">{t.iosHint}</p>
+            <button type="button" onClick={() => setShowIosHint(false)} className="rounded-lg p-1 text-indigo-600"><X className="h-4 w-4" /></button>
+          </div>
+        )}
 
         {overdueTasks.length > 0 && !reminderDismissed && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900 shadow-sm">
