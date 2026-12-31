@@ -1454,8 +1454,12 @@ export default function App() {
   return (
     <div
       dir={t.dir}
-      style={{ WebkitTouchCallout: 'none' }}
-      className="min-h-screen select-none bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 px-4 py-6 font-sans text-slate-900 sm:py-10"
+      style={{
+        WebkitTouchCallout: 'none',
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+      className="min-h-dvh w-full select-none bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 px-4 py-6 font-sans text-slate-900 sm:py-10"
     >
       <div className="mx-auto max-w-2xl">
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
