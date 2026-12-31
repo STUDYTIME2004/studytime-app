@@ -20,12 +20,6 @@ import {
   ClipboardList,
 } from 'lucide-react';
 
-// =============================================================================
-// CONSTANTS & HELPERS
-// Keeping date math, formatting, and storage logic outside components keeps
-// our React components focused purely on UI and behavior.
-// =============================================================================
-
 const STORAGE_KEY = 'react-lesson-todos-v2';
 
 const FILTERS = [
@@ -43,7 +37,6 @@ const TIMER_PRESETS_MINUTES = [
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-// Format a Date object as a local YYYY-MM-DD key (avoids UTC timezone shift)
 function toDateKey(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -87,7 +80,6 @@ function formatShortDate(dateKey) {
   });
 }
 
-// Convert seconds into HH:MM:SS (or MM:SS when under 1 hour)
 function formatDuration(totalSeconds) {
   const safe = Math.max(0, Math.floor(totalSeconds || 0));
   const hours = Math.floor(safe / 3600);
@@ -101,7 +93,6 @@ function formatDuration(totalSeconds) {
   return `${mm}:${ss}`;
 }
 
-// Split total seconds into { hours, minutes } strings for input fields
 function splitSecondsToInputs(totalSeconds) {
   if (!totalSeconds || totalSeconds <= 0) return { hours: '', minutes: '' };
   const totalMinutes = Math.round(totalSeconds / 60);
@@ -137,7 +128,6 @@ function buildCalendarCells(year, month) {
 
 const ACTIVE_TIMER_STORAGE_KEY = 'studytime-active-timer-v1';
 
-// Safely read any running timer saved with its real clock end timestamp.
 function loadActiveTimerState() {
   try {
     const raw = window.localStorage.getItem(ACTIVE_TIMER_STORAGE_KEY);
@@ -171,13 +161,12 @@ function saveActiveTimerState(taskId, endTime) {
   }
 }
 
-// Play a gentle two-tone chime when a countdown finishes (no audio files needed)
 function playFinishChime() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    const notes = [523.25, 659.25, 783.99]; // C5 -> E5 -> G5
+    const notes = [523.25, 659.25, 783.99];
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -192,11 +181,10 @@ function playFinishChime() {
       osc.stop(ctx.currentTime + i * 0.16 + 0.5);
     });
   } catch {
-    // ignore if browser blocks audio
+    // ignore
   }
 }
 
-// Show a system notification via Service Worker (preferred on Android) or Notification API
 async function showAppNotification(title, body, options = {}) {
   try {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
@@ -225,7 +213,6 @@ async function showAppNotification(title, body, options = {}) {
   }
 }
 
-// Close active timer notifications (when a task is paused, completed, reset, or deleted)
 async function clearTimerNotifications(tags = ['studytime-running', 'studytime-finish']) {
   try {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -241,15 +228,6 @@ async function clearTimerNotifications(tags = ['studytime-running', 'studytime-f
     // ignore
   }
 }
-
-// =============================================================================
-// NATIVE ANDROID BRIDGE (Capacitor v2.0)
-// Automatically activates inside the native Capacitor APK to show:
-//   - Your own StudyTime notification icon (ZERO Chrome logo!)
-//   - A real live ticking countdown every second (Android Chronometer)
-//   - Guaranteed native finish alarm even when the phone is locked
-// Falls back smoothly to web notifications in Canvas, Chrome, and iPhone Safari.
-// =============================================================================
 
 const FINISH_ALARM_ID = 202602;
 
@@ -288,6 +266,8 @@ async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining) {
               id: FINISH_ALARM_ID,
               title: 'StudyTime — Finished!',
               body: `Time is up for: "${taskText}". Great work!`,
+              channelId: 'studytime_finish_alarm',
+              sound: 'default',
               schedule: { at: new Date(endTimeMs), allowWhileIdle: true },
             },
           ],
@@ -295,7 +275,7 @@ async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining) {
       }
       return;
     } catch {
-      // Fall through to web notifications if native call fails
+      // Fall through to web notifications
     }
   }
 
@@ -303,6 +283,26 @@ async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining) {
     'StudyTime — Countdown Running',
     `${taskText} · ${formatDuration(secondsRemaining)} remaining`,
     { tag: 'studytime-running', silent: true }
+  );
+}
+
+async function triggerFinishAlarm(taskText) {
+  const native = getNativePlugins();
+  if (native && native.CountdownNotification && native.CountdownNotification.finishAlarm) {
+    try {
+      await native.CountdownNotification.finishAlarm({
+        title: 'StudyTime — Finished!',
+        body: `Time is up for: "${taskText}". Great work!`,
+      });
+      return;
+    } catch {
+      // fallback below
+    }
+  }
+  showAppNotification(
+    'StudyTime — Finished!',
+    `Time is up for: "${taskText}". Great work!`,
+    { tag: 'studytime-finish', renotify: true, requireInteraction: true }
   );
 }
 
@@ -322,9 +322,8 @@ async function stopLiveTimerAlert() {
       // ignore
     }
   }
-    clearTimerNotifications();
+  clearTimerNotifications();
 }
- 
 
 function createTaskId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -333,8 +332,6 @@ function createTaskId() {
   return `task-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-// Starter tasks so you can immediately test ordered countdowns AND the
-// unfinished-task reminder from yesterday.
 function createSampleTasks() {
   const today = getTodayKey();
   const yesterday = shiftDateKey(today, -1);
@@ -374,7 +371,6 @@ function createSampleTasks() {
   ];
 }
 
-// Normalize saved tasks so older records missing new fields still work cleanly.
 function normalizeTask(task, fallbackDate) {
   const duration =
     typeof task.durationSeconds === 'number' && task.durationSeconds > 0
@@ -404,7 +400,6 @@ function loadSavedTasks() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      // Also check v1 key so previous tasks aren't lost on upgrade
       const legacy = window.localStorage.getItem('react-lesson-todos-v1');
       if (legacy) {
         const parsedLegacy = JSON.parse(legacy);
@@ -422,17 +417,9 @@ function loadSavedTasks() {
   }
 }
 
-// =============================================================================
-// COMPONENT 0: SplashScreen
-// Displays the opening welcome message before revealing today's goals.
-// Props:
-//   - onFinish: function called when the timer completes or the user taps Skip
-// =============================================================================
-
 function SplashScreen({ onFinish }) {
   const [fadingOut, setFadingOut] = useState(false);
 
-  // Automatically start fading out after 6.5 seconds, finishing at 7 seconds
   useEffect(() => {
     const fadeTimer = window.setTimeout(() => setFadingOut(true), 6500);
     const doneTimer = window.setTimeout(() => onFinish(), 7000);
@@ -487,16 +474,6 @@ function SplashScreen({ onFinish }) {
   );
 }
 
-// =============================================================================
-// COMPONENT 1: CalendarPanel
-// Props:
-//   - selectedDate, onSelectDate, onClose
-//   - tasksByDate: summary object mapping 'YYYY-MM-DD' -> { total, incomplete }
-//   - todayKey: current real date
-//
-// Shows a monthly calendar so the user can jump to any day and set goals.
-// =============================================================================
-
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -507,7 +484,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
   const currentRealYear = new Date().getFullYear();
   const [viewYear, setViewYear] = useState(initialDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
-  // 'days' | 'month' | 'year' — tapping month or year opens a scrollable picker
   const [pickerMode, setPickerMode] = useState('days');
   const activeItemRef = useRef(null);
 
@@ -515,7 +491,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
   const monthName = MONTH_NAMES[viewMonth];
   const cells = buildCalendarCells(viewYear, viewMonth);
 
-  // Auto-scroll the highlighted month or year into view when opening the picker
   useEffect(() => {
     if (pickerMode !== 'days' && activeItemRef.current) {
       activeItemRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -561,7 +536,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
       >
         <div className="mb-4 flex items-center justify-between gap-2">
           <div>
-            {/* Tappable Month & Year buttons */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -684,7 +658,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
 
         {pickerMode === 'days' && (
           <>
-            {/* Weekday labels */}
             <div className="mb-2 grid grid-cols-7 text-center text-[11px] font-medium text-slate-400">
               {WEEKDAYS.map((dayName) => (
                 <div key={dayName} className="py-1">
@@ -693,7 +666,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
               ))}
             </div>
 
-            {/* Day grid rendered with .map() */}
             <div className="grid grid-cols-7 gap-1">
               {cells.map((dateKey, idx) => {
                 if (!dateKey) {
@@ -721,7 +693,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
                     }`}
                   >
                     <span>{dayNum}</span>
-                    {/* Status dot: amber for unfinished tasks, emerald when all done */}
                     {(hasIncomplete || allDone) && (
                       <span
                         className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
@@ -742,7 +713,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
           </>
         )}
 
-        {/* Legend & Today shortcut */}
         <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
           <div className="flex items-center gap-3 text-[11px] text-slate-500">
             <span className="inline-flex items-center gap-1">
@@ -770,11 +740,6 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
     </div>
   );
 }
-
-// =============================================================================
-// COMPONENT 2: TodoForm
-// Controlled input for adding a new task, plus an OPTIONAL countdown picker.
-// =============================================================================
 
 function TodoForm({ onAdd, selectedDateLabel }) {
   const [text, setText] = useState('');
@@ -846,7 +811,6 @@ function TodoForm({ onAdd, selectedDateLabel }) {
         </button>
       </div>
 
-      {/* Conditional rendering: expandable optional countdown selector */}
       {showTimerOptions && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
           <span className="text-xs font-medium text-indigo-800">Optional countdown:</span>
@@ -909,11 +873,6 @@ function TodoForm({ onAdd, selectedDateLabel }) {
   );
 }
 
-// =============================================================================
-// COMPONENT 3: FilterBar
-// Renders All / Active / Completed tabs with live counts.
-// =============================================================================
-
 function FilterBar({ activeFilter, onSelectFilter, counts, onClearCompleted }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
@@ -958,12 +917,6 @@ function FilterBar({ activeFilter, onSelectFilter, counts, onClearCompleted }) {
     </div>
   );
 }
-
-// =============================================================================
-// COMPONENT 4: ActiveFocusBanner
-// Shown only while a task countdown is actively running (or paused after start).
-// Lets the user see the timer at a glance, Pause/Resume, or Finish & Start Next.
-// =============================================================================
 
 function ActiveFocusBanner({ task, isRunning, hasNextTask, onToggleTimer, onFinishAndNext }) {
   const remaining = task.remainingSeconds ?? 0;
@@ -1014,15 +967,6 @@ function ActiveFocusBanner({ task, isRunning, hasNextTask, onToggleTimer, onFini
   );
 }
 
-// =============================================================================
-// COMPONENT 5: TodoItem
-// Displays one task with:
-//   - Queue order number + Move Up / Down buttons
-//   - Complete toggle
-//   - Optional countdown timer (Start / Pause / Resume / Reset, or Add Timer)
-//   - Inline edit mode for BOTH text and countdown duration
-// =============================================================================
-
 function TodoItem({
   task,
   orderNumber,
@@ -1045,7 +989,6 @@ function TodoItem({
   const [showQuickTimer, setShowQuickTimer] = useState(false);
   const editInputRef = useRef(null);
 
-  // Auto-focus the input when entering edit mode
   useEffect(() => {
     if (isEditing && editInputRef.current) {
       editInputRef.current.focus();
@@ -1104,7 +1047,6 @@ function TodoItem({
       }`}
     >
       <div className="flex items-start gap-2.5 sm:gap-3">
-        {/* Order badge + reorder controls */}
         <div className="flex shrink-0 flex-col items-center pt-0.5">
           <span
             className={`flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold ${
@@ -1142,7 +1084,6 @@ function TodoItem({
           )}
         </div>
 
-        {/* Toggle Complete button */}
         <button
           type="button"
           onClick={() => onToggle(task.id)}
@@ -1157,7 +1098,6 @@ function TodoItem({
           <Check className="h-3.5 w-3.5 stroke-[3]" />
         </button>
 
-        {/* Task content (Edit mode vs View mode) */}
         <div className="min-w-0 flex-1">
           {isEditing ? (
             <form onSubmit={saveEdit} className="space-y-2.5">
@@ -1228,7 +1168,6 @@ function TodoItem({
                   {task.text}
                 </span>
 
-                {/* Row actions */}
                 <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition sm:opacity-75 sm:group-hover:opacity-100">
                   {!hasTimer && !task.completed && (
                     <button
@@ -1260,7 +1199,6 @@ function TodoItem({
                 </div>
               </div>
 
-              {/* Optional Countdown Controls */}
               {hasTimer && !task.completed && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
                   <span
@@ -1313,7 +1251,6 @@ function TodoItem({
                     </button>
                   )}
 
-                  {/* Subtle progress bar */}
                   <div className="h-1 min-w-[60px] flex-1 overflow-hidden rounded-full bg-slate-100">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
@@ -1325,7 +1262,6 @@ function TodoItem({
                 </div>
               )}
 
-              {/* Quick timer setter for untimed tasks */}
               {showQuickTimer && !hasTimer && !task.completed && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 p-2">
                   <span className="mr-1 text-[11px] font-medium text-slate-500">Quick timer:</span>
@@ -1359,17 +1295,9 @@ function TodoItem({
   );
 }
 
-// =============================================================================
-// MAIN COMPONENT: App
-// Owns shared state (`tasks`, `selectedDate`, `filter`, `activeTaskId`) so the
-// calendar, reminder banner, countdown timer, and ordered list stay in sync.
-// =============================================================================
-
 export default function App() {
   const todayKey = getTodayKey();
 
-  // 1. STATE (useState)
-  // Always lands on today's date when opening the app.
   const [tasks, setTasks] = useState(() => loadSavedTasks());
   const [selectedDate, setSelectedDate] = useState(() => getTodayKey());
   const [filter, setFilter] = useState('all');
@@ -1378,8 +1306,6 @@ export default function App() {
   const [activeEndTime, setActiveEndTime] = useState(initialTimer.endTime);
   const [lastFocusedTaskId, setLastFocusedTaskId] = useState(initialTimer.taskId);
   const [notifPermission, setNotifPermission] = useState(() => {
-    // Inside native Capacitor Android WebView, `window.Notification` may not exist —
-    // default to 'default' so our welcome prompt ALWAYS asks via LocalNotifications!
     if (getNativePlugins()) return 'default';
     try {
       return typeof window !== 'undefined' && 'Notification' in window
@@ -1390,7 +1316,6 @@ export default function App() {
     }
   });
 
-  // On native Android, check the REAL system notification permission on startup
   useEffect(() => {
     const native = getNativePlugins();
     if (!native || !native.LocalNotifications) return;
@@ -1406,6 +1331,7 @@ export default function App() {
       })
       .catch(() => {});
   }, []);
+
   const [notifPromptDismissed, setNotifPromptDismissed] = useState(() => {
     try {
       return window.localStorage.getItem('studytime-notif-prompt-dismissed') === '1';
@@ -1419,23 +1345,18 @@ export default function App() {
   const [nextPromptTaskId, setNextPromptTaskId] = useState(null);
   const [finishedBannerText, setFinishedBannerText] = useState(null);
 
-  // 2. SIDE EFFECT #1: Save tasks to localStorage whenever `tasks` changes.
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
     } catch {
-      // Ignore storage errors gracefully
+      // ignore
     }
   }, [tasks]);
 
-  // Persist the running timer's real-clock end timestamp
   useEffect(() => {
     saveActiveTimerState(activeTaskId, activeEndTime);
   }, [activeTaskId, activeEndTime]);
 
-  // 3. SIDE EFFECT #2: Real-clock countdown (works even after leaving the app!)
-  // Instead of subtracting 1 blindly every second (which freezes in the background),
-  // we calculate remaining time directly from `activeEndTime - Date.now()`.
   useEffect(() => {
     if (!activeTaskId || !activeEndTime) return undefined;
 
@@ -1458,11 +1379,7 @@ export default function App() {
           setActiveEndTime(null);
           setFinishedBannerText(target.text);
           playFinishChime();
-          showAppNotification(
-            'StudyTime — Finished!',
-            `Time is up for: "${target.text}". Great work!`,
-            { tag: 'studytime-finish', renotify: true, requireInteraction: true }
-          );
+          triggerFinishAlarm(target.text);
         }
 
         return updated;
@@ -1472,7 +1389,6 @@ export default function App() {
     syncRemainingTime();
     const intervalId = window.setInterval(syncRemainingTime, 1000);
 
-    // Immediately resync whenever the user returns to StudyTime from another app
     function handleVisibilityChange() {
       if (document.visibilityState === 'visible') {
         syncRemainingTime();
@@ -1497,7 +1413,7 @@ export default function App() {
         setNotifPermission(granted ? 'granted' : 'denied');
         return;
       } catch {
-        // fallback to web permission request below
+        // fallback
       }
     }
     try {
@@ -1525,8 +1441,6 @@ export default function App() {
     }
   }
 
-  // 4. EVENT HANDLERS (immutable state updates)
-
   function handleAddTask(text, durationSeconds) {
     const newTask = {
       id: createTaskId(),
@@ -1536,7 +1450,6 @@ export default function App() {
       durationSeconds: durationSeconds ?? null,
       remainingSeconds: durationSeconds ?? null,
     };
-    // Append to the end so tasks stay in the order you plan to finish them
     setTasks((prevTasks) => [...prevTasks, newTask]);
   }
 
@@ -1581,20 +1494,16 @@ export default function App() {
       ? existingTask.durationSeconds !== newDurationSeconds
       : true;
 
-    // If this task's countdown is actively running, keep it running smoothly:
-    // - If timer was removed, stop it.
-    // - If duration was changed (even WITHOUT pausing!), immediately reset
-    //   `activeEndTime` so the next tick uses the new edited time instead of
-    //   snapping back to the old countdown.
     if (activeTaskId === id) {
       if (newDurationSeconds === null) {
         setActiveTaskId(null);
         setActiveEndTime(null);
         stopLiveTimerAlert();
       } else if (durationChanged) {
-        setActiveEndTime(Date.now() + newDurationSeconds * 1000);
+        const nextEnd = Date.now() + newDurationSeconds * 1000;
+        setActiveEndTime(nextEnd);
         setFinishedBannerText(null);
-        startLiveTimerAlert(newText, Date.now() + newDurationSeconds * 1000, newDurationSeconds);
+        startLiveTimerAlert(newText, nextEnd, newDurationSeconds);
       }
     }
 
@@ -1638,7 +1547,6 @@ export default function App() {
 
   function handleMoveTask(id, direction) {
     setTasks((prevTasks) => {
-      // Find all indices belonging to the currently viewed day
       const dayIndices = [];
       prevTasks.forEach((task, idx) => {
         if (task.date === selectedDate) dayIndices.push(idx);
@@ -1665,7 +1573,6 @@ export default function App() {
     if (!target || target.durationSeconds === null) return;
 
     if (activeTaskId === id) {
-      // Save exact remaining time at pause moment
       const pausedRemaining = activeEndTime
         ? Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000))
         : target.remainingSeconds;
@@ -1678,7 +1585,6 @@ export default function App() {
       setActiveEndTime(null);
       stopLiveTimerAlert();
     } else {
-      // If a finished timer is restarted, reset it first
       const secondsToRun =
         target.remainingSeconds === 0 ? target.durationSeconds : target.remainingSeconds;
       if (target.remainingSeconds === 0) {
@@ -1737,7 +1643,6 @@ export default function App() {
 
     if (nextTask) {
       if (nextTask.durationSeconds !== null) {
-        // Automatically start the next task's countdown using real clock time!
         const nextSeconds =
           nextTask.remainingSeconds === 0
             ? nextTask.durationSeconds
@@ -1751,13 +1656,13 @@ export default function App() {
             )
           );
         }
+        const nextEnd = Date.now() + nextSeconds * 1000;
         setActiveTaskId(nextTask.id);
-        setActiveEndTime(Date.now() + nextSeconds * 1000);
+        setActiveEndTime(nextEnd);
         setLastFocusedTaskId(nextTask.id);
         setNextPromptTaskId(null);
-        startLiveTimerAlert(nextTask.text, Date.now() + nextSeconds * 1000, nextSeconds);
+        startLiveTimerAlert(nextTask.text, nextEnd, nextSeconds);
       } else {
-        // Next task has no timer yet — invite the user to set one or just start it
         setNextPromptTaskId(nextTask.id);
       }
     }
@@ -1773,8 +1678,6 @@ export default function App() {
     setReminderDismissed(true);
   }
 
-  // 5. DERIVED DATA (computed directly from state, no duplicate useState needed)
-
   const tasksByDate = tasks.reduce((acc, task) => {
     if (!acc[task.date]) acc[task.date] = { total: 0, incomplete: 0 };
     acc[task.date].total += 1;
@@ -1782,7 +1685,6 @@ export default function App() {
     return acc;
   }, {});
 
-  // Unfinished tasks from previous days (triggers reminder banner)
   const overdueTasks = tasks.filter((task) => !task.completed && task.date < todayKey);
   const earliestOverdueDate = overdueTasks.length > 0
     ? overdueTasks.map((t) => t.date).sort()[0]
@@ -1822,7 +1724,6 @@ export default function App() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 px-4 py-6 font-sans text-slate-900 sm:py-10">
       <div className="mx-auto max-w-2xl">
-        {/* Header with Calendar button on the upper-left corner */}
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3">
             <button
@@ -1860,7 +1761,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Quick alerts toggle + prev / today / next day buttons */}
           <div className="flex items-center gap-2">
             {notifPermission === 'default' && (
               <button
@@ -1874,38 +1774,37 @@ export default function App() {
               </button>
             )}
             <div className="flex items-center gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200/70">
-            <button
-              type="button"
-              onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
-              aria-label="Previous day"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDate(todayKey)}
-              className={`rounded-lg px-2 py-1 text-xs font-medium transition ${
-                selectedDate === todayKey
-                  ? 'bg-indigo-50 text-indigo-700'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))}
-              aria-label="Next day"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
+                aria-label="Previous day"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(todayKey)}
+                className={`rounded-lg px-2 py-1 text-xs font-medium transition ${
+                  selectedDate === todayKey
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))}
+                aria-label="Next day"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
           </div>
         </header>
 
-        {/* Reminder banner for unfinished tasks from previous days */}
         {overdueTasks.length > 0 && !reminderDismissed && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900 shadow-sm">
             <div className="flex items-center gap-2.5">
@@ -1948,7 +1847,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Timer finished alert banner */}
         {finishedBannerText && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900 shadow-sm">
             <p className="text-xs font-medium sm:text-sm">
@@ -1965,9 +1863,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Main Card */}
         <main className="space-y-5 rounded-3xl bg-white/85 p-4 shadow-lg shadow-slate-200/50 ring-1 ring-slate-200/60 backdrop-blur sm:p-6">
-          {/* Active Focus Strip when a task timer is running or paused */}
           {showFocusBanner && (
             <ActiveFocusBanner
               task={focusTask}
@@ -1978,7 +1874,6 @@ export default function App() {
             />
           )}
 
-          {/* Prompt to start next task after completing one */}
           {nextPromptTask && !activeTaskId && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/70 px-4 py-3">
               <p className="text-xs text-indigo-900 sm:text-sm">
@@ -1999,11 +1894,13 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
+                        const nextEnd = Date.now() + 1800 * 1000;
                         handleSetTimer(nextPromptTask.id, 1800);
                         setActiveTaskId(nextPromptTask.id);
-                        setActiveEndTime(Date.now() + 1800 * 1000);
+                        setActiveEndTime(nextEnd);
                         setLastFocusedTaskId(nextPromptTask.id);
                         setNextPromptTaskId(null);
+                        startLiveTimerAlert(nextPromptTask.text, nextEnd, 1800);
                       }}
                       className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700"
                     >
@@ -2012,11 +1909,13 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
+                        const nextEnd = Date.now() + 7200 * 1000;
                         handleSetTimer(nextPromptTask.id, 7200);
                         setActiveTaskId(nextPromptTask.id);
-                        setActiveEndTime(Date.now() + 7200 * 1000);
+                        setActiveEndTime(nextEnd);
                         setLastFocusedTaskId(nextPromptTask.id);
                         setNextPromptTaskId(null);
+                        startLiveTimerAlert(nextPromptTask.text, nextEnd, 7200);
                       }}
                       className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200 transition hover:bg-indigo-50"
                     >
@@ -2036,7 +1935,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Overall progress bar for the selected day */}
           {counts.all > 0 && (
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
               <div
@@ -2046,10 +1944,8 @@ export default function App() {
             </div>
           )}
 
-          {/* Add Goal Form (with optional timer) */}
           <TodoForm onAdd={handleAddTask} selectedDateLabel={selectedDateLabel} />
 
-          {/* Filter Bar */}
           <FilterBar
             activeFilter={filter}
             onSelectFilter={setFilter}
@@ -2057,7 +1953,6 @@ export default function App() {
             onClearCompleted={handleClearCompleted}
           />
 
-          {/* Ordered Task List */}
           {filteredTasks.length > 0 ? (
             <ul className="space-y-2.5">
               {filteredTasks.map((task) => {
@@ -2112,10 +2007,8 @@ export default function App() {
         </footer>
       </div>
 
-      {/* Opening splash screen shown when the app starts */}
       {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
 
-      {/* One-time notification permission prompt right after the splash screen */}
       {!showSplash && notifPermission === 'default' && !notifPromptDismissed && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[2px]"
@@ -2156,7 +2049,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Calendar modal toggled from the upper-left button */}
       {isCalendarOpen && (
         <CalendarPanel
           selectedDate={selectedDate}
