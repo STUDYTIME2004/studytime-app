@@ -88,16 +88,111 @@ jobs:
           print("Icons generated successfully")
           PY
 
-      - name: Add native live-ticking countdown plugin & permissions
+      - name: Add native AlarmManager countdown plugin, receiver & permissions
         run: |
           mkdir -p android/app/src/main/java/com/uokcom/studytime
 
-          cat << 'JAVA' > android/app/src/main/java/com/uokcom/studytime/CountdownNotificationPlugin.java
+          cat << 'JAVA' > android/app/src/main/java/com/uokcom/studytime/AlarmSoundPlayer.java
+          package com.uokcom.studytime;
+
+          import android.content.Context;
+          import android.media.AudioAttributes;
+          import android.media.AudioManager;
+          import android.media.MediaPlayer;
+          import android.media.RingtoneManager;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.VibrationEffect;
+          import android.os.Vibrator;
+          import android.os.VibratorManager;
+
+          public class AlarmSoundPlayer {
+              private static MediaPlayer player;
+
+              public static synchronized void startLoudAlarm(Context ctx) {
+                  stopLoudAlarm(ctx);
+                  try {
+                      AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+                      if (am != null) {
+                          int maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+                          am.setStreamVolume(AudioManager.STREAM_ALARM, maxVol, 0);
+                      }
+
+                      Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                      if (uri == null) {
+                          uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                      }
+                      if (uri == null) {
+                          uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                      }
+
+                      player = new MediaPlayer();
+                      player.setDataSource(ctx, uri);
+                      player.setAudioAttributes(
+                          new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_ALARM)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                              .build()
+                      );
+                      player.setLooping(true);
+                      player.prepare();
+                      player.start();
+                  } catch (Exception ignored) {
+                  }
+
+                  try {
+                      long[] pattern = new long[]{0, 700, 250, 700, 250, 900};
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          VibratorManager vm = (VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                          if (vm != null) {
+                              Vibrator v = vm.getDefaultVibrator();
+                              v.vibrate(VibrationEffect.createWaveform(pattern, 0));
+                          }
+                      } else {
+                          @SuppressWarnings("deprecation")
+                          Vibrator v = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+                          if (v != null) {
+                              v.vibrate(VibrationEffect.createWaveform(pattern, 0));
+                          }
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public static synchronized void stopLoudAlarm(Context ctx) {
+                  if (player != null) {
+                      try {
+                          if (player.isPlaying()) player.stop();
+                      } catch (Exception ignored) {
+                      }
+                      try {
+                          player.release();
+                      } catch (Exception ignored) {
+                      }
+                      player = null;
+                  }
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          VibratorManager vm = (VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                          if (vm != null) vm.getDefaultVibrator().cancel();
+                      } else {
+                          @SuppressWarnings("deprecation")
+                          Vibrator v = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+                          if (v != null) v.cancel();
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+          }
+          JAVA
+
+          cat << 'JAVA' > android/app/src/main/java/com/uokcom/studytime/TimerAlarmReceiver.java
           package com.uokcom.studytime;
 
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
           import android.app.PendingIntent;
+          import android.content.BroadcastReceiver;
           import android.content.Context;
           import android.content.Intent;
           import android.media.AudioAttributes;
@@ -105,26 +200,98 @@ jobs:
           import android.net.Uri;
           import android.os.Build;
           import androidx.core.app.NotificationCompat;
+
+          public class TimerAlarmReceiver extends BroadcastReceiver {
+              public static final String CHANNEL_ID = "studytime_live_timer";
+              public static final String ALARM_CHANNEL_ID = "studytime_finish_alarm";
+              public static final int LIVE_NOTIFICATION_ID = 202601;
+              public static final int ALARM_NOTIFICATION_ID = 202602;
+
+              @Override
+              public void onReceive(Context ctx, Intent intent) {
+                  String title = intent.getStringExtra("title");
+                  String body = intent.getStringExtra("body");
+                  if (title == null) title = "StudyTime — Finished!";
+                  if (body == null) body = "Time is up! Great work!";
+
+                  NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (nm != null) {
+                      nm.cancel(LIVE_NOTIFICATION_ID);
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          if (nm.getNotificationChannel(ALARM_CHANNEL_ID) == null) {
+                              NotificationChannel alarmChannel = new NotificationChannel(
+                                  ALARM_CHANNEL_ID,
+                                  "Timer Finished Alarm",
+                                  NotificationManager.IMPORTANCE_HIGH
+                              );
+                              alarmChannel.setDescription("Loud alarm alert when StudyTime countdown finishes.");
+                              alarmChannel.enableVibration(true);
+                              alarmChannel.setVibrationPattern(new long[]{0, 700, 250, 700, 250, 900});
+                              Uri alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                              if (alarmUri == null) alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                              AudioAttributes attrs = new AudioAttributes.Builder()
+                                  .setUsage(AudioAttributes.USAGE_ALARM)
+                                  .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                  .build();
+                              alarmChannel.setSound(alarmUri, attrs);
+                              nm.createNotificationChannel(alarmChannel);
+                          }
+                      }
+
+                      Intent openIntent = new Intent(ctx, MainActivity.class);
+                      openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                      PendingIntent contentPi = PendingIntent.getActivity(
+                          ctx, 10, openIntent,
+                          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                      );
+
+                      NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, ALARM_CHANNEL_ID)
+                          .setSmallIcon(R.drawable.ic_stat_timer)
+                          .setContentTitle(title)
+                          .setContentText(body)
+                          .setAutoCancel(true)
+                          .setCategory(NotificationCompat.CATEGORY_ALARM)
+                          .setPriority(NotificationCompat.PRIORITY_MAX)
+                          .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                          .setContentIntent(contentPi)
+                          .setFullScreenIntent(contentPi, true);
+
+                      nm.notify(ALARM_NOTIFICATION_ID, builder.build());
+                  }
+
+                  AlarmSoundPlayer.startLoudAlarm(ctx);
+              }
+          }
+          JAVA
+
+          cat << 'JAVA' > android/app/src/main/java/com/uokcom/studytime/CountdownNotificationPlugin.java
+          package com.uokcom.studytime;
+
+          import android.app.AlarmManager;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+          import androidx.core.app.NotificationCompat;
           import com.getcapacitor.Plugin;
           import com.getcapacitor.PluginCall;
           import com.getcapacitor.PluginMethod;
           import com.getcapacitor.annotation.CapacitorPlugin;
-          import com.uokcom.studytime.R;
 
           @CapacitorPlugin(name = "CountdownNotification")
           public class CountdownNotificationPlugin extends Plugin {
-              private static final String CHANNEL_ID = "studytime_live_timer";
-              private static final String ALARM_CHANNEL_ID = "studytime_finish_alarm";
-              private static final int NOTIFICATION_ID = 202601;
-              private static final int ALARM_NOTIFICATION_ID = 202602;
+              private static final int ALARM_REQUEST_CODE = 202699;
 
-              private void ensureChannel(Context ctx) {
+              private void ensureLiveChannel(Context ctx) {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
                       if (nm == null) return;
-                      if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                      if (nm.getNotificationChannel(TimerAlarmReceiver.CHANNEL_ID) == null) {
                           NotificationChannel channel = new NotificationChannel(
-                              CHANNEL_ID,
+                              TimerAlarmReceiver.CHANNEL_ID,
                               "Active Countdown Timer",
                               NotificationManager.IMPORTANCE_LOW
                           );
@@ -132,48 +299,53 @@ jobs:
                           channel.setShowBadge(false);
                           nm.createNotificationChannel(channel);
                       }
-                      if (nm.getNotificationChannel(ALARM_CHANNEL_ID) == null) {
-                          NotificationChannel alarmChannel = new NotificationChannel(
-                              ALARM_CHANNEL_ID,
-                              "Timer Finished Alarm",
-                              NotificationManager.IMPORTANCE_HIGH
-                          );
-                          alarmChannel.setDescription("Loud alarm alert when your StudyTime countdown finishes.");
-                          alarmChannel.enableVibration(true);
-                          alarmChannel.setVibrationPattern(new long[]{0, 500, 200, 500, 200, 800});
-                          Uri alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-                          if (alarmSound == null) {
-                              alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                          }
-                          AudioAttributes audioAttrs = new AudioAttributes.Builder()
-                              .setUsage(AudioAttributes.USAGE_ALARM)
-                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                              .build();
-                          alarmChannel.setSound(alarmSound, audioAttrs);
-                          nm.createNotificationChannel(alarmChannel);
-                      }
                   }
               }
 
-              private PendingIntent buildOpenIntent(Context ctx) {
-                  Intent openIntent = new Intent(ctx, MainActivity.class);
-                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                  return PendingIntent.getActivity(
-                      ctx, 0, openIntent,
+              private PendingIntent buildAlarmPendingIntent(Context ctx, String title, String body) {
+                  Intent intent = new Intent(ctx, TimerAlarmReceiver.class);
+                  intent.putExtra("title", title);
+                  intent.putExtra("body", body);
+                  return PendingIntent.getBroadcast(
+                      ctx,
+                      ALARM_REQUEST_CODE,
+                      intent,
                       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                   );
+              }
+
+              private void cancelScheduledAlarm(Context ctx) {
+                  AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+                  if (am != null) {
+                      Intent intent = new Intent(ctx, TimerAlarmReceiver.class);
+                      PendingIntent pi = PendingIntent.getBroadcast(
+                          ctx,
+                          ALARM_REQUEST_CODE,
+                          intent,
+                          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                      );
+                      am.cancel(pi);
+                  }
               }
 
               @PluginMethod
               public void start(PluginCall call) {
                   Context ctx = getContext();
-                  ensureChannel(ctx);
+                  ensureLiveChannel(ctx);
+                  AlarmSoundPlayer.stopLoudAlarm(ctx);
 
                   String title = call.getString("title", "StudyTime");
                   String body = call.getString("body", "Focusing...");
                   long endTime = call.getLong("endTime", System.currentTimeMillis());
 
-                  NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ID)
+                  Intent openIntent = new Intent(ctx, MainActivity.class);
+                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                  PendingIntent openPi = PendingIntent.getActivity(
+                      ctx, 0, openIntent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
+
+                  NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, TimerAlarmReceiver.CHANNEL_ID)
                       .setSmallIcon(R.drawable.ic_stat_timer)
                       .setContentTitle(title)
                       .setContentText(body)
@@ -183,46 +355,53 @@ jobs:
                       .setChronometerCountDown(true)
                       .setOngoing(true)
                       .setOnlyAlertOnce(true)
-                      .setContentIntent(buildOpenIntent(ctx))
+                      .setContentIntent(openPi)
                       .setPriority(NotificationCompat.PRIORITY_LOW)
                       .setCategory(NotificationCompat.CATEGORY_PROGRESS);
 
                   NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
                   if (nm != null) {
-                      nm.notify(NOTIFICATION_ID, builder.build());
+                      nm.cancel(TimerAlarmReceiver.ALARM_NOTIFICATION_ID);
+                      nm.notify(TimerAlarmReceiver.LIVE_NOTIFICATION_ID, builder.build());
                   }
-                  call.resolve();
-              }
 
-              @PluginMethod
-              public void finishAlarm(PluginCall call) {
-                  Context ctx = getContext();
-                  ensureChannel(ctx);
-
-                  String title = call.getString("title", "StudyTime — Finished!");
-                  String body = call.getString("body", "Session complete!");
-
-                  NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-                  if (nm != null) {
-                      nm.cancel(NOTIFICATION_ID);
-                      NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, ALARM_CHANNEL_ID)
-                          .setSmallIcon(R.drawable.ic_stat_timer)
-                          .setContentTitle(title)
-                          .setContentText(body)
-                          .setAutoCancel(true)
-                          .setContentIntent(buildOpenIntent(ctx))
-                          .setPriority(NotificationCompat.PRIORITY_HIGH)
-                          .setCategory(NotificationCompat.CATEGORY_ALARM);
-                      nm.notify(ALARM_NOTIFICATION_ID, builder.build());
+                  cancelScheduledAlarm(ctx);
+                  AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+                  if (am != null && endTime > System.currentTimeMillis()) {
+                      PendingIntent alarmPi = buildAlarmPendingIntent(
+                          ctx,
+                          "StudyTime — Finished!",
+                          "Time is up for: \"" + body + "\". Great work!"
+                      );
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(endTime, openPi);
+                          am.setAlarmClock(info, alarmPi);
+                      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endTime, alarmPi);
+                      }
                   }
                   call.resolve();
               }
 
               @PluginMethod
               public void stop(PluginCall call) {
-                  NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+                  Context ctx = getContext();
+                  cancelScheduledAlarm(ctx);
+                  AlarmSoundPlayer.stopLoudAlarm(ctx);
+                  NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
                   if (nm != null) {
-                      nm.cancel(NOTIFICATION_ID);
+                      nm.cancel(TimerAlarmReceiver.LIVE_NOTIFICATION_ID);
+                  }
+                  call.resolve();
+              }
+
+              @PluginMethod
+              public void stopAlarm(PluginCall call) {
+                  Context ctx = getContext();
+                  AlarmSoundPlayer.stopLoudAlarm(ctx);
+                  NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (nm != null) {
+                      nm.cancel(TimerAlarmReceiver.ALARM_NOTIFICATION_ID);
                   }
                   call.resolve();
               }
@@ -250,13 +429,18 @@ jobs:
           perms = [
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
               '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+              '<uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
+              '<uses-permission android:name="android.permission.WAKE_LOCK" />',
               '<uses-permission android:name="android.permission.VIBRATE" />',
           ]
           missing = [p for p in perms if p not in m]
           if missing:
               m = m.replace("<application", "\n    ".join(missing) + "\n\n    <application", 1)
-              open(manifest_path, "w", encoding="utf-8").write(m)
-          print("Permissions ensured in AndroidManifest.xml")
+          receiver_tag = '<receiver android:name="com.uokcom.studytime.TimerAlarmReceiver" android:exported="false" />'
+          if receiver_tag not in m:
+              m = m.replace("</application>", "    " + receiver_tag + "\n  </application>", 1)
+          open(manifest_path, "w", encoding="utf-8").write(m)
+          print("Permissions & receiver ensured in AndroidManifest.xml")
           PY
 
       - name: Build Android APK
