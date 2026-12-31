@@ -20,6 +20,13 @@ import {
   ClipboardList,
   ListPlus,
 } from 'lucide-react';
+import {
+  unlockAlarmAudio,
+  playAlarmChime,
+  saveTimerEnd,
+  clearTimerEnd,
+  checkMissedTimer,
+} from './utils/iosAlarm';
 
 const STORAGE_KEY = 'react-lesson-todos-v2';
 const ACTIVE_TIMER_STORAGE_KEY = 'studytime-active-timer-v1';
@@ -136,13 +143,16 @@ function saveActiveTimerState(taskId, endTime) {
   try {
     if (taskId && endTime) {
       window.localStorage.setItem(ACTIVE_TIMER_STORAGE_KEY, JSON.stringify({ taskId, endTime }));
+      saveTimerEnd(Math.max(0, endTime - Date.now()));
     } else {
       window.localStorage.removeItem(ACTIVE_TIMER_STORAGE_KEY);
+      clearTimerEnd();
     }
   } catch {}
 }
 
 function playFinishChime() {
+  playAlarmChime();
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -169,8 +179,8 @@ async function showAppNotification(title, body, options = {}) {
     if (Notification.permission !== 'granted') return;
     const notifOptions = {
       body,
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
+      icon: './icon-192.png',
+      badge: './icon-192.png',
       tag: options.tag || 'studytime-timer',
       renotify: Boolean(options.renotify),
       requireInteraction: Boolean(options.requireInteraction),
@@ -240,6 +250,7 @@ async function stopLiveTimerAlert() {
 }
 
 async function stopFinishAlarm() {
+  clearTimerEnd();
   const native = getNativePlugins();
   if (native && native.CountdownNotification && native.CountdownNotification.stopAlarm) {
     try {
@@ -894,6 +905,9 @@ export default function App() {
   const [nextPromptTaskId, setNextPromptTaskId] = useState(null);
   const [finishedBannerText, setFinishedBannerText] = useState(null);
 
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+
   useEffect(() => {
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); } catch {}
   }, [tasks]);
@@ -926,42 +940,73 @@ export default function App() {
   }, [isNative]);
 
   useEffect(() => {
-    if (!activeTaskId || !activeEndTime) return undefined;
-    let finishedTargetText = null;
+    function finishTaskTimer(taskId, taskText) {
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, remainingSeconds: 0 } : t)));
+      setActiveTaskId(null);
+      setActiveEndTime(null);
+      clearTimerEnd();
+      setFinishedBannerText(taskText || 'Study session');
+      playFinishChime();
+      showAppNotification(
+        'StudyTime — Finished!',
+        `Time is up for: "${taskText || 'Study session'}". Great work!`,
+        { tag: 'studytime-finish', renotify: true, requireInteraction: true }
+      );
+    }
 
     function syncRemainingTime() {
-      const nextRemaining = Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000));
-      setTasks((prevTasks) => {
-        const target = prevTasks.find((t) => t.id === activeTaskId);
-        if (!target || target.remainingSeconds === null) return prevTasks;
-        if (target.remainingSeconds === nextRemaining) return prevTasks;
-        if (nextRemaining === 0) finishedTargetText = target.text;
-        return prevTasks.map((task) => task.id === activeTaskId ? { ...task, remainingSeconds: nextRemaining } : task);
-      });
+      const currentSaved = loadActiveTimerState();
+      const targetId = activeTaskId || currentSaved.taskId;
+      const targetEnd = activeEndTime || currentSaved.endTime;
 
-      if (nextRemaining === 0 && finishedTargetText) {
-        setActiveTaskId(null);
-        setActiveEndTime(null);
-        setFinishedBannerText(finishedTargetText);
-        playFinishChime();
-        showAppNotification('StudyTime — Finished!', `Time is up for: "${finishedTargetText}". Great work!`, { tag: 'studytime-finish', renotify: true, requireInteraction: true });
-        finishedTargetText = null;
+      if (!targetId || !targetEnd) {
+        checkMissedTimer(() => {
+          const fallback = tasksRef.current.find((t) => t.id === lastFocusedTaskId);
+          setFinishedBannerText(fallback ? fallback.text : 'Study session');
+          setActiveTaskId(null);
+          setActiveEndTime(null);
+          showAppNotification(
+            'StudyTime — Finished!',
+            'Your study timer finished while your device was away.',
+            { tag: 'studytime-finish', renotify: true, requireInteraction: true }
+          );
+        });
+        return;
       }
+
+      const remainingMs = targetEnd - Date.now();
+      const nextRemaining = Math.max(0, Math.ceil(remainingMs / 1000));
+      const targetTask = tasksRef.current.find((t) => t.id === targetId);
+
+      if (remainingMs <= 0) {
+        finishTaskTimer(targetId, targetTask ? targetTask.text : 'Study session');
+        return;
+      }
+
+      if (!activeTaskId && currentSaved.taskId) {
+        setActiveTaskId(currentSaved.taskId);
+        setActiveEndTime(currentSaved.endTime);
+        setLastFocusedTaskId(currentSaved.taskId);
+      }
+
+      setTasks((prev) => prev.map((t) => (t.id === targetId && t.durationSeconds !== null ? { ...t, remainingSeconds: nextRemaining } : t)));
     }
 
     syncRemainingTime();
-    const intervalId = window.setInterval(syncRemainingTime, 1000);
+    const intervalId = activeTaskId && activeEndTime ? window.setInterval(syncRemainingTime, 1000) : null;
     const onVis = () => { if (document.visibilityState === 'visible') syncRemainingTime(); };
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', syncRemainingTime);
+
     return () => {
-      window.clearInterval(intervalId);
+      if (intervalId) window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', syncRemainingTime);
     };
-  }, [activeTaskId, activeEndTime]);
+  }, [activeTaskId, activeEndTime, lastFocusedTaskId]);
 
   async function handleEnableNotifications() {
+    unlockAlarmAudio();
     const native = getNativePlugins();
     if (native && native.CountdownNotification && native.CountdownNotification.requestNotificationPermission) {
       try {
@@ -984,6 +1029,7 @@ export default function App() {
   }
 
   function handleAddTask(text, durationSeconds) {
+    unlockAlarmAudio();
     setTasks((prev) => [...prev, {
       id: createTaskId(),
       text,
@@ -995,6 +1041,7 @@ export default function App() {
   }
 
   function handleInsertAfterTask(afterTaskId, text, durationSeconds) {
+    unlockAlarmAudio();
     const newTask = {
       id: createTaskId(),
       text,
@@ -1018,6 +1065,7 @@ export default function App() {
   }
 
   function handleToggleTask(id) {
+    unlockAlarmAudio();
     const target = tasks.find((t) => t.id === id);
     if (!target) return;
     const willComplete = !target.completed;
@@ -1033,14 +1081,17 @@ export default function App() {
   }
 
   function handleEditTask(id, newText, newDurationSeconds) {
+    unlockAlarmAudio();
     const existing = tasks.find((t) => t.id === id);
     const changed = existing ? existing.durationSeconds !== newDurationSeconds : true;
     if (activeTaskId === id) {
       if (newDurationSeconds === null) {
         setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert();
       } else if (changed) {
-        const nextEnd = Date.now() + newDurationSeconds * 1000;
+        const durationMs = newDurationSeconds * 1000;
+        const nextEnd = Date.now() + durationMs;
         setActiveEndTime(nextEnd);
+        saveTimerEnd(durationMs);
         setFinishedBannerText(null);
         stopFinishAlarm();
         startLiveTimerAlert(newText, nextEnd, newDurationSeconds);
@@ -1085,6 +1136,7 @@ export default function App() {
   }
 
   function handleStartPause(id) {
+    unlockAlarmAudio();
     setFinishedBannerText(null);
     stopFinishAlarm();
     setNextPromptTaskId(null);
@@ -1100,13 +1152,16 @@ export default function App() {
       if (target.remainingSeconds === 0) {
         setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, remainingSeconds: t.durationSeconds } : t)));
       }
-      const nextEnd = Date.now() + secondsToRun * 1000;
+      const durationMs = secondsToRun * 1000;
+      const nextEnd = Date.now() + durationMs;
       setActiveTaskId(id); setActiveEndTime(nextEnd); setLastFocusedTaskId(id);
+      saveTimerEnd(durationMs);
       startLiveTimerAlert(target.text, nextEnd, secondsToRun);
     }
   }
 
   function handleResetTimer(id) {
+    unlockAlarmAudio();
     stopFinishAlarm();
     if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
     setFinishedBannerText(null);
@@ -1114,10 +1169,12 @@ export default function App() {
   }
 
   function handleSetTimer(id, durationSeconds) {
+    unlockAlarmAudio();
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, durationSeconds, remainingSeconds: durationSeconds } : t)));
   }
 
   function handleFinishAndNext(taskId) {
+    unlockAlarmAudio();
     stopFinishAlarm();
     const current = tasks.find((t) => t.id === taskId);
     if (!current) return;
@@ -1127,8 +1184,10 @@ export default function App() {
     stopLiveTimerAlert();
     if (nextTask && nextTask.durationSeconds !== null) {
       const nextSeconds = nextTask.remainingSeconds === 0 ? nextTask.durationSeconds : nextTask.remainingSeconds;
-      const nextEnd = Date.now() + nextSeconds * 1000;
+      const durationMs = nextSeconds * 1000;
+      const nextEnd = Date.now() + durationMs;
       setActiveTaskId(nextTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextTask.id);
+      saveTimerEnd(durationMs);
       startLiveTimerAlert(nextTask.text, nextEnd, nextSeconds);
     } else if (nextTask) {
       setNextPromptTaskId(nextTask.id);
@@ -1259,9 +1318,12 @@ export default function App() {
                   </button>
                 ) : (
                   <button type="button" onClick={() => {
-                    const nextEnd = Date.now() + 1800 * 1000;
+                    unlockAlarmAudio();
+                    const durationMs = 1800 * 1000;
+                    const nextEnd = Date.now() + durationMs;
                     handleSetTimer(nextPromptTask.id, 1800);
                     setActiveTaskId(nextPromptTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextPromptTask.id); setNextPromptTaskId(null);
+                    saveTimerEnd(durationMs);
                     startLiveTimerAlert(nextPromptTask.text, nextEnd, 1800);
                   }} className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white">Start 30m</button>
                 )}
