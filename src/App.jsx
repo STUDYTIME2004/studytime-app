@@ -123,7 +123,7 @@ const COPY = {
     left: 'متبقية',
     done: 'مكتمل',
     goalsLabel: 'أهداف',
-    addGoalPlaceholder: 'أضف هدفاً ليوم',
+    addGoalPlaceholder: 'أضف هدفاً لـ',
     timer: 'مؤقت',
     add: 'إضافة',
     optionalCountdown: 'مؤقت اختياري:',
@@ -700,12 +700,17 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
   );
 }
 
-function TodoForm({ onAdd, selectedDateLabel, t }) {
+function TodoForm({ onAdd, selectedDate, todayKey, selectedDateLabel, t }) {
   const [text, setText] = useState('');
   const [showTimerOptions, setShowTimerOptions] = useState(false);
   const [hours, setHours] = useState('');
   const [minutes, setMinutes] = useState('');
   const configuredSeconds = inputsToSeconds(hours, minutes);
+
+  const placeholderText =
+    t.dir === 'rtl' && selectedDate === todayKey
+      ? 'أضف هدفاً لليوم...'
+      : `${t.addGoalPlaceholder} ${selectedDateLabel}...`;
 
   function handleSubmit(e) {
     e.preventDefault();
@@ -725,7 +730,7 @@ function TodoForm({ onAdd, selectedDateLabel, t }) {
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={`${t.addGoalPlaceholder} ${selectedDateLabel}...`}
+          placeholder={placeholderText}
           className="flex-1 min-w-0 select-text rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
         />
         <button
@@ -1592,7 +1597,13 @@ export default function App() {
             </div>
           )}
 
-          <TodoForm onAdd={handleAddTask} selectedDateLabel={selectedDateLabel} t={t} />
+          <TodoForm
+            onAdd={handleAddTask}
+            selectedDate={selectedDate}
+            todayKey={todayKey}
+            selectedDateLabel={selectedDateLabel}
+            t={t}
+          />
           <FilterBar activeFilter={filter} onSelectFilter={setFilter} counts={counts} onClearCompleted={handleClearCompleted} t={t} />
 
           {filteredTasks.length > 0 ? (
