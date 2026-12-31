@@ -33,8 +33,8 @@ jobs:
 
       - name: Install dependencies & Capacitor 6
         run: |
-          npm install
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6
+          npm ci || npm install
+          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6
 
       - name: Build React web app
         run: npm run build
@@ -109,12 +109,14 @@ jobs:
           import com.getcapacitor.PluginCall;
           import com.getcapacitor.PluginMethod;
           import com.getcapacitor.annotation.CapacitorPlugin;
+          import com.uokcom.studytime.R;
 
           @CapacitorPlugin(name = "CountdownNotification")
           public class CountdownNotificationPlugin extends Plugin {
               private static final String CHANNEL_ID = "studytime_live_timer";
               private static final String ALARM_CHANNEL_ID = "studytime_finish_alarm";
               private static final int NOTIFICATION_ID = 202601;
+              private static final int ALARM_NOTIFICATION_ID = 202602;
 
               private void ensureChannel(Context ctx) {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -153,6 +155,15 @@ jobs:
                   }
               }
 
+              private PendingIntent buildOpenIntent(Context ctx) {
+                  Intent openIntent = new Intent(ctx, MainActivity.class);
+                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                  return PendingIntent.getActivity(
+                      ctx, 0, openIntent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
+              }
+
               @PluginMethod
               public void start(PluginCall call) {
                   Context ctx = getContext();
@@ -160,14 +171,7 @@ jobs:
 
                   String title = call.getString("title", "StudyTime");
                   String body = call.getString("body", "Focusing...");
-                  Long endTime = call.getLong("endTime", System.currentTimeMillis());
-
-                  Intent openIntent = new Intent(ctx, MainActivity.class);
-                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                  PendingIntent pendingIntent = PendingIntent.getActivity(
-                      ctx, 0, openIntent,
-                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                  );
+                  long endTime = call.getLong("endTime", System.currentTimeMillis());
 
                   NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ID)
                       .setSmallIcon(R.drawable.ic_stat_timer)
@@ -177,16 +181,39 @@ jobs:
                       .setShowWhen(true)
                       .setUsesChronometer(true)
                       .setChronometerCountDown(true)
-                      .setTimeoutAfter(Math.max(1000L, endTime - System.currentTimeMillis()))
                       .setOngoing(true)
                       .setOnlyAlertOnce(true)
-                      .setContentIntent(pendingIntent)
+                      .setContentIntent(buildOpenIntent(ctx))
                       .setPriority(NotificationCompat.PRIORITY_LOW)
                       .setCategory(NotificationCompat.CATEGORY_PROGRESS);
 
                   NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
                   if (nm != null) {
                       nm.notify(NOTIFICATION_ID, builder.build());
+                  }
+                  call.resolve();
+              }
+
+              @PluginMethod
+              public void finishAlarm(PluginCall call) {
+                  Context ctx = getContext();
+                  ensureChannel(ctx);
+
+                  String title = call.getString("title", "StudyTime — Finished!");
+                  String body = call.getString("body", "Session complete!");
+
+                  NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (nm != null) {
+                      nm.cancel(NOTIFICATION_ID);
+                      NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, ALARM_CHANNEL_ID)
+                          .setSmallIcon(R.drawable.ic_stat_timer)
+                          .setContentTitle(title)
+                          .setContentText(body)
+                          .setAutoCancel(true)
+                          .setContentIntent(buildOpenIntent(ctx))
+                          .setPriority(NotificationCompat.PRIORITY_HIGH)
+                          .setCategory(NotificationCompat.CATEGORY_ALARM);
+                      nm.notify(ALARM_NOTIFICATION_ID, builder.build());
                   }
                   call.resolve();
               }
