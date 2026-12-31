@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 
 const STORAGE_KEY = 'react-lesson-todos-v2';
+const ACTIVE_TIMER_STORAGE_KEY = 'studytime-active-timer-v1';
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -36,6 +37,10 @@ const TIMER_PRESETS_MINUTES = [
 ];
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
 function toDateKey(date) {
   const year = date.getFullYear();
@@ -50,8 +55,7 @@ function getTodayKey() {
 
 function shiftDateKey(dateKey, deltaDays) {
   const [y, m, d] = dateKey.split('-').map(Number);
-  const next = new Date(y, m - 1, d + deltaDays);
-  return toDateKey(next);
+  return toDateKey(new Date(y, m - 1, d + deltaDays));
 }
 
 function parseDateKey(dateKey) {
@@ -72,8 +76,7 @@ function formatDateHeading(dateKey) {
 }
 
 function formatShortDate(dateKey) {
-  const today = getTodayKey();
-  if (dateKey === today) return 'Today';
+  if (dateKey === getTodayKey()) return 'Today';
   return parseDateKey(dateKey).toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -87,10 +90,7 @@ function formatDuration(totalSeconds) {
   const seconds = safe % 60;
   const mm = String(minutes).padStart(2, '0');
   const ss = String(seconds).padStart(2, '0');
-  if (hours > 0) {
-    return `${hours}:${mm}:${ss}`;
-  }
-  return `${mm}:${ss}`;
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 function splitSecondsToInputs(totalSeconds) {
@@ -98,10 +98,7 @@ function splitSecondsToInputs(totalSeconds) {
   const totalMinutes = Math.round(totalSeconds / 60);
   const h = Math.floor(totalMinutes / 60);
   const m = totalMinutes % 60;
-  return {
-    hours: h > 0 ? String(h) : '',
-    minutes: m > 0 ? String(m) : '',
-  };
+  return { hours: h > 0 ? String(h) : '', minutes: m > 0 ? String(m) : '' };
 }
 
 function inputsToSeconds(hoursStr, minutesStr) {
@@ -115,50 +112,33 @@ function buildCalendarCells(year, month) {
   const firstDay = new Date(year, month, 1);
   const startingWeekday = firstDay.getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const cells = [];
-
-  for (let i = 0; i < startingWeekday; i += 1) {
-    cells.push(null);
-  }
+  const cells = Array.from({ length: startingWeekday }, () => null);
   for (let day = 1; day <= daysInMonth; day += 1) {
     cells.push(toDateKey(new Date(year, month, day)));
   }
   return cells;
 }
 
-const ACTIVE_TIMER_STORAGE_KEY = 'studytime-active-timer-v1';
-
 function loadActiveTimerState() {
   try {
     const raw = window.localStorage.getItem(ACTIVE_TIMER_STORAGE_KEY);
     if (!raw) return { taskId: null, endTime: null };
     const parsed = JSON.parse(raw);
-    if (
-      parsed &&
-      typeof parsed.taskId === 'string' &&
-      typeof parsed.endTime === 'number'
-    ) {
+    if (parsed && typeof parsed.taskId === 'string' && typeof parsed.endTime === 'number') {
       return { taskId: parsed.taskId, endTime: parsed.endTime };
     }
-  } catch {
-    // ignore
-  }
+  } catch {}
   return { taskId: null, endTime: null };
 }
 
 function saveActiveTimerState(taskId, endTime) {
   try {
     if (taskId && endTime) {
-      window.localStorage.setItem(
-        ACTIVE_TIMER_STORAGE_KEY,
-        JSON.stringify({ taskId, endTime })
-      );
+      window.localStorage.setItem(ACTIVE_TIMER_STORAGE_KEY, JSON.stringify({ taskId, endTime }));
     } else {
       window.localStorage.removeItem(ACTIVE_TIMER_STORAGE_KEY);
     }
-  } catch {
-    // ignore
-  }
+  } catch {}
 }
 
 function playFinishChime() {
@@ -166,30 +146,26 @@ function playFinishChime() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    const notes = [523.25, 659.25, 783.99];
-    notes.forEach((freq, i) => {
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
+      osc.type = 'sawtooth';
       osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.16);
-      gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + i * 0.16 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.16 + 0.45);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.35, ctx.currentTime + i * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.45);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + i * 0.16);
-      osc.stop(ctx.currentTime + i * 0.16 + 0.5);
+      osc.start(ctx.currentTime + i * 0.14);
+      osc.stop(ctx.currentTime + i * 0.14 + 0.5);
     });
-  } catch {
-    // ignore
-  }
+  } catch {}
 }
 
 async function showAppNotification(title, body, options = {}) {
   try {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (Notification.permission !== 'granted') return;
-
     const notifOptions = {
       body,
       icon: '/icon-192.png',
@@ -199,7 +175,6 @@ async function showAppNotification(title, body, options = {}) {
       requireInteraction: Boolean(options.requireInteraction),
       silent: Boolean(options.silent),
     };
-
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg && typeof reg.showNotification === 'function') {
@@ -208,9 +183,7 @@ async function showAppNotification(title, body, options = {}) {
       }
     }
     new Notification(title, notifOptions);
-  } catch {
-    // ignore
-  }
+  } catch {}
 }
 
 async function clearTimerNotifications(tags = ['studytime-running', 'studytime-finish']) {
@@ -219,17 +192,11 @@ async function clearTimerNotifications(tags = ['studytime-running', 'studytime-f
     const reg = await navigator.serviceWorker.getRegistration();
     if (!reg || typeof reg.getNotifications !== 'function') return;
     const active = await reg.getNotifications();
-    active.forEach((notification) => {
-      if (!tags.length || tags.includes(notification.tag)) {
-        notification.close();
-      }
+    active.forEach((n) => {
+      if (!tags.length || tags.includes(n.tag)) n.close();
     });
-  } catch {
-    // ignore
-  }
+  } catch {}
 }
-
-const FINISH_ALARM_ID = 202602;
 
 function getNativePlugins() {
   if (typeof window === 'undefined' || !window.Capacitor) return null;
@@ -256,27 +223,8 @@ async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining) {
           endTime: endTimeMs,
         });
       }
-      if (native.LocalNotifications) {
-        await native.LocalNotifications.cancel({
-          notifications: [{ id: FINISH_ALARM_ID }],
-        });
-        await native.LocalNotifications.schedule({
-          notifications: [
-            {
-              id: FINISH_ALARM_ID,
-              title: 'StudyTime — Finished!',
-              body: `Time is up for: "${taskText}". Great work!`,
-              channelId: 'studytime_finish_alarm',
-              sound: 'default',
-              schedule: { at: new Date(endTimeMs), allowWhileIdle: true },
-            },
-          ],
-        });
-      }
       return;
-    } catch {
-      // Fall through to web notifications
-    }
+    } catch {}
   }
 
   showAppNotification(
@@ -286,43 +234,24 @@ async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining) {
   );
 }
 
-async function triggerFinishAlarm(taskText) {
-  const native = getNativePlugins();
-  if (native && native.CountdownNotification && native.CountdownNotification.finishAlarm) {
-    try {
-      await native.CountdownNotification.finishAlarm({
-        title: 'StudyTime — Finished!',
-        body: `Time is up for: "${taskText}". Great work!`,
-      });
-      return;
-    } catch {
-      // fallback below
-    }
-  }
-  showAppNotification(
-    'StudyTime — Finished!',
-    `Time is up for: "${taskText}". Great work!`,
-    { tag: 'studytime-finish', renotify: true, requireInteraction: true }
-  );
-}
-
 async function stopLiveTimerAlert() {
   const native = getNativePlugins();
-  if (native) {
+  if (native && native.CountdownNotification) {
     try {
-      if (native.CountdownNotification) {
-        await native.CountdownNotification.stop();
-      }
-      if (native.LocalNotifications) {
-        await native.LocalNotifications.cancel({
-          notifications: [{ id: FINISH_ALARM_ID }],
-        });
-      }
-    } catch {
-      // ignore
-    }
+      await native.CountdownNotification.stop();
+    } catch {}
   }
   clearTimerNotifications();
+}
+
+async function stopFinishAlarm() {
+  const native = getNativePlugins();
+  if (native && native.CountdownNotification && native.CountdownNotification.stopAlarm) {
+    try {
+      await native.CountdownNotification.stopAlarm();
+    } catch {}
+  }
+  clearTimerNotifications(['studytime-finish']);
 }
 
 function createTaskId() {
@@ -336,60 +265,25 @@ function createSampleTasks() {
   const today = getTodayKey();
   const yesterday = shiftDateKey(today, -1);
   return [
-    {
-      id: 'starter-1',
-      text: 'Deep focus session (try starting the 2hr countdown)',
-      completed: false,
-      date: today,
-      durationSeconds: 7200,
-      remainingSeconds: 7200,
-    },
-    {
-      id: 'starter-2',
-      text: 'Practice React props and useEffect cleanup',
-      completed: false,
-      date: today,
-      durationSeconds: 1800,
-      remainingSeconds: 1800,
-    },
-    {
-      id: 'starter-3',
-      text: 'Quick untimed task (timers are optional)',
-      completed: false,
-      date: today,
-      durationSeconds: null,
-      remainingSeconds: null,
-    },
-    {
-      id: 'starter-prev-1',
-      text: 'Review yesterday’s unfinished study goal',
-      completed: false,
-      date: yesterday,
-      durationSeconds: 1500,
-      remainingSeconds: 1500,
-    },
+    { id: 'starter-1', text: 'Deep focus session (try starting the 2hr countdown)', completed: false, date: today, durationSeconds: 7200, remainingSeconds: 7200 },
+    { id: 'starter-2', text: 'Practice React props and useEffect cleanup', completed: false, date: today, durationSeconds: 1800, remainingSeconds: 1800 },
+    { id: 'starter-3', text: 'Quick untimed task (timers are optional)', completed: false, date: today, durationSeconds: null, remainingSeconds: null },
+    { id: 'starter-prev-1', text: 'Review yesterday’s unfinished study goal', completed: false, date: yesterday, durationSeconds: 1500, remainingSeconds: 1500 },
   ];
 }
 
 function normalizeTask(task, fallbackDate) {
-  const duration =
-    typeof task.durationSeconds === 'number' && task.durationSeconds > 0
-      ? task.durationSeconds
-      : null;
-  const remaining =
-    duration === null
-      ? null
-      : typeof task.remainingSeconds === 'number'
-        ? Math.max(0, Math.min(duration, task.remainingSeconds))
-        : duration;
-
+  const duration = typeof task.durationSeconds === 'number' && task.durationSeconds > 0 ? task.durationSeconds : null;
+  const remaining = duration === null
+    ? null
+    : typeof task.remainingSeconds === 'number'
+      ? Math.max(0, Math.min(duration, task.remainingSeconds))
+      : duration;
   return {
     id: task.id || createTaskId(),
     text: String(task.text || ''),
     completed: Boolean(task.completed),
-    date: typeof task.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(task.date)
-      ? task.date
-      : fallbackDate,
+    date: typeof task.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(task.date) ? task.date : fallbackDate,
     durationSeconds: duration,
     remainingSeconds: remaining,
   };
@@ -410,8 +304,7 @@ function loadSavedTasks() {
       return createSampleTasks();
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return createSampleTasks();
-    return parsed.map((t) => normalizeTask(t, today));
+    return Array.isArray(parsed) ? parsed.map((t) => normalizeTask(t, today)) : createSampleTasks();
   } catch {
     return createSampleTasks();
   }
@@ -423,7 +316,6 @@ function SplashScreen({ onFinish }) {
   useEffect(() => {
     const fadeTimer = window.setTimeout(() => setFadingOut(true), 6500);
     const doneTimer = window.setTimeout(() => onFinish(), 7000);
-
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(doneTimer);
@@ -447,37 +339,21 @@ function SplashScreen({ onFinish }) {
       <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl bg-white/15 shadow-2xl ring-1 ring-white/25 backdrop-blur">
         <Timer className="h-10 w-10 text-white" />
       </div>
-
-      <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-        StudyTime
-      </h1>
-
+      <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">StudyTime</h1>
       <p className="mt-3 max-w-sm rounded-full bg-white/15 px-5 py-2 text-sm font-semibold tracking-wide text-indigo-50 ring-1 ring-white/25 sm:text-base">
         Study Time Gift For UOKCOM
       </p>
-
       <button
         type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleSkip();
-        }}
+        onClick={(e) => { e.stopPropagation(); handleSkip(); }}
         className="mt-8 rounded-full bg-white px-5 py-2 text-xs font-semibold text-indigo-700 shadow-lg transition hover:bg-indigo-50"
       >
         Open App
       </button>
-
-      <p className="mt-3 text-[11px] text-indigo-200/80">
-        Tap anywhere to continue
-      </p>
+      <p className="mt-3 text-[11px] text-indigo-200/80">Tap anywhere to continue</p>
     </div>
   );
 }
-
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
 
 function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, todayKey }) {
   const initialDate = parseDateKey(selectedDate);
@@ -486,9 +362,7 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
   const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
   const [pickerMode, setPickerMode] = useState('days');
   const activeItemRef = useRef(null);
-
   const yearOptions = Array.from({ length: 36 }, (_, idx) => currentRealYear - 10 + idx);
-  const monthName = MONTH_NAMES[viewMonth];
   const cells = buildCalendarCells(viewYear, viewMonth);
 
   useEffect(() => {
@@ -497,104 +371,55 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
     }
   }, [pickerMode]);
 
-  function goToPrevMonth() {
-    setPickerMode('days');
-    if (viewMonth === 0) {
-      setViewYear((y) => y - 1);
-      setViewMonth(11);
-    } else {
-      setViewMonth((m) => m - 1);
-    }
-  }
-
-  function goToNextMonth() {
-    setPickerMode('days');
-    if (viewMonth === 11) {
-      setViewYear((y) => y + 1);
-      setViewMonth(0);
-    } else {
-      setViewMonth((m) => m + 1);
-    }
-  }
-
   function handleSelectDay(dateKey) {
     onSelectDate(dateKey);
     onClose();
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/25 p-4 pt-16 backdrop-blur-[2px] sm:pt-20"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Choose a day to plan goals"
-    >
-      <div
-        className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-slate-200/80"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/25 p-4 pt-16 backdrop-blur-[2px] sm:pt-20" onClick={onClose}>
+      <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-slate-200/80" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPickerMode((m) => (m === 'month' ? 'days' : 'month'))}
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold transition ${
-                  pickerMode === 'month'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-900 hover:bg-indigo-50 hover:text-indigo-700'
-                }`}
-                aria-label="Choose month"
-              >
-                <span>{monthName}</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setPickerMode((m) => (m === 'year' ? 'days' : 'year'))}
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold transition ${
-                  pickerMode === 'year'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-900 hover:bg-indigo-50 hover:text-indigo-700'
-                }`}
-                aria-label="Choose year"
-              >
-                <span>{viewYear}</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
-              </button>
-            </div>
-            <p className="mt-0.5 px-2 text-xs text-slate-500">
-              {pickerMode === 'month'
-                ? 'Scroll to pick a month'
-                : pickerMode === 'year'
-                  ? 'Scroll to pick a year'
-                  : 'Tap month or year to jump quickly'}
-            </p>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPickerMode((m) => (m === 'month' ? 'days' : 'month'))}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold ${pickerMode === 'month' ? 'bg-indigo-600 text-white' : 'text-slate-900 hover:bg-indigo-50'}`}
+            >
+              <span>{MONTH_NAMES[viewMonth]}</span>
+              <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPickerMode((m) => (m === 'year' ? 'days' : 'year'))}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-base font-semibold ${pickerMode === 'year' ? 'bg-indigo-600 text-white' : 'text-slate-900 hover:bg-indigo-50'}`}
+            >
+              <span>{viewYear}</span>
+              <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+            </button>
           </div>
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={goToPrevMonth}
-              aria-label="Previous month"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+              onClick={() => {
+                setPickerMode('days');
+                if (viewMonth === 0) { setViewYear((y) => y - 1); setViewMonth(11); } else setViewMonth((m) => m - 1);
+              }}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
               type="button"
-              onClick={goToNextMonth}
-              aria-label="Next month"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+              onClick={() => {
+                setPickerMode('days');
+                if (viewMonth === 11) { setViewYear((y) => y + 1); setViewMonth(0); } else setViewMonth((m) => m + 1);
+              }}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close calendar"
-              className="ml-1 inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-            >
+            <button type="button" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -603,27 +428,17 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
         {pickerMode === 'month' && (
           <div className="max-h-64 overflow-y-auto rounded-2xl bg-slate-50 p-2">
             <div className="grid grid-cols-1 gap-1">
-              {MONTH_NAMES.map((name, idx) => {
-                const isCurrent = idx === viewMonth;
-                return (
-                  <button
-                    key={name}
-                    ref={isCurrent ? activeItemRef : null}
-                    type="button"
-                    onClick={() => {
-                      setViewMonth(idx);
-                      setPickerMode('days');
-                    }}
-                    className={`rounded-xl px-4 py-2.5 text-center text-sm font-medium transition ${
-                      isCurrent
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'text-slate-700 hover:bg-white hover:text-indigo-700'
-                    }`}
-                  >
-                    {name}
-                  </button>
-                );
-              })}
+              {MONTH_NAMES.map((name, idx) => (
+                <button
+                  key={name}
+                  ref={idx === viewMonth ? activeItemRef : null}
+                  type="button"
+                  onClick={() => { setViewMonth(idx); setPickerMode('days'); }}
+                  className={`rounded-xl px-4 py-2.5 text-sm font-medium ${idx === viewMonth ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-white'}`}
+                >
+                  {name}
+                </button>
+              ))}
             </div>
           </div>
         )}
@@ -631,27 +446,17 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
         {pickerMode === 'year' && (
           <div className="max-h-64 overflow-y-auto rounded-2xl bg-slate-50 p-2">
             <div className="grid grid-cols-1 gap-1">
-              {yearOptions.map((year) => {
-                const isCurrent = year === viewYear;
-                return (
-                  <button
-                    key={year}
-                    ref={isCurrent ? activeItemRef : null}
-                    type="button"
-                    onClick={() => {
-                      setViewYear(year);
-                      setPickerMode('days');
-                    }}
-                    className={`rounded-xl px-4 py-2.5 text-center text-sm font-medium transition ${
-                      isCurrent
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'text-slate-700 hover:bg-white hover:text-indigo-700'
-                    }`}
-                  >
-                    {year}
-                  </button>
-                );
-              })}
+              {yearOptions.map((year) => (
+                <button
+                  key={year}
+                  ref={year === viewYear ? activeItemRef : null}
+                  type="button"
+                  onClick={() => { setViewYear(year); setPickerMode('days'); }}
+                  className={`rounded-xl px-4 py-2.5 text-sm font-medium ${year === viewYear ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-white'}`}
+                >
+                  {year}
+                </button>
+              ))}
             </div>
           </div>
         )}
@@ -659,18 +464,11 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
         {pickerMode === 'days' && (
           <>
             <div className="mb-2 grid grid-cols-7 text-center text-[11px] font-medium text-slate-400">
-              {WEEKDAYS.map((dayName) => (
-                <div key={dayName} className="py-1">
-                  {dayName}
-                </div>
-              ))}
+              {WEEKDAYS.map((d) => <div key={d} className="py-1">{d}</div>)}
             </div>
-
             <div className="grid grid-cols-7 gap-1">
               {cells.map((dateKey, idx) => {
-                if (!dateKey) {
-                  return <div key={`empty-${idx}`} className="h-10" />;
-                }
+                if (!dateKey) return <div key={`empty-${idx}`} className="h-10" />;
                 const dayNum = Number(dateKey.split('-')[2]);
                 const isSelected = dateKey === selectedDate;
                 const isToday = dateKey === todayKey;
@@ -678,33 +476,18 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
                 const hasIncomplete = summary && summary.incomplete > 0;
                 const allDone = summary && summary.total > 0 && summary.incomplete === 0;
                 const isPastIncomplete = dateKey < todayKey && hasIncomplete;
-
                 return (
                   <button
                     key={dateKey}
                     type="button"
                     onClick={() => handleSelectDay(dateKey)}
-                    className={`relative flex h-10 flex-col items-center justify-center rounded-xl text-sm font-medium transition ${
-                      isSelected
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : isToday
-                          ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100'
-                          : 'text-slate-700 hover:bg-slate-100'
+                    className={`relative flex h-10 flex-col items-center justify-center rounded-xl text-sm font-medium ${
+                      isSelected ? 'bg-indigo-600 text-white' : isToday ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200' : 'text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <span>{dayNum}</span>
                     {(hasIncomplete || allDone) && (
-                      <span
-                        className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
-                          isSelected
-                            ? 'bg-white'
-                            : isPastIncomplete
-                              ? 'bg-amber-500'
-                              : hasIncomplete
-                                ? 'bg-indigo-400'
-                                : 'bg-emerald-500'
-                        }`}
-                      />
+                      <span className={`mt-0.5 h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : isPastIncomplete ? 'bg-amber-500' : hasIncomplete ? 'bg-indigo-400' : 'bg-emerald-500'}`} />
                     )}
                   </button>
                 );
@@ -715,24 +498,11 @@ function CalendarPanel({ selectedDate, onSelectDate, onClose, tasksByDate, today
 
         <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
           <div className="flex items-center gap-3 text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-amber-500" />
-              Overdue
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-indigo-400" />
-              Planned
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              Done
-            </span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" />Overdue</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-indigo-400" />Planned</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Done</span>
           </div>
-          <button
-            type="button"
-            onClick={() => handleSelectDay(todayKey)}
-            className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700"
-          >
+          <button type="button" onClick={() => handleSelectDay(todayKey)} className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-700">
             Jump to Today
           </button>
         </div>
@@ -746,26 +516,12 @@ function TodoForm({ onAdd, selectedDateLabel }) {
   const [showTimerOptions, setShowTimerOptions] = useState(false);
   const [hours, setHours] = useState('');
   const [minutes, setMinutes] = useState('');
-
   const configuredSeconds = inputsToSeconds(hours, minutes);
 
-  function applyPreset(presetMinutes) {
-    const h = Math.floor(presetMinutes / 60);
-    const m = presetMinutes % 60;
-    setHours(h > 0 ? String(h) : '');
-    setMinutes(m > 0 ? String(m) : '');
-  }
-
-  function clearTimer() {
-    setHours('');
-    setMinutes('');
-  }
-
-  function handleSubmit(event) {
-    event.preventDefault();
+  function handleSubmit(e) {
+    e.preventDefault();
     const trimmed = text.trim();
     if (!trimmed) return;
-
     onAdd(trimmed, configuredSeconds);
     setText('');
     setHours('');
@@ -779,93 +535,52 @@ function TodoForm({ onAdd, selectedDateLabel }) {
         <input
           type="text"
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(e) => setText(e.target.value)}
           placeholder={`Add a goal for ${selectedDateLabel.toLowerCase()}...`}
-          aria-label="New task"
-          className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 placeholder-slate-400 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+          className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
         />
         <button
           type="button"
-          onClick={() => setShowTimerOptions((prev) => !prev)}
-          aria-expanded={showTimerOptions}
-          aria-label="Toggle optional countdown timer"
-          title="Optional countdown timer"
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-3 text-xs font-medium shadow-sm transition sm:text-sm ${
-            configuredSeconds || showTimerOptions
-              ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
-              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+          onClick={() => setShowTimerOptions((p) => !p)}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-3 text-xs font-medium shadow-sm ${
+            configuredSeconds || showTimerOptions ? 'border-indigo-200 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600'
           }`}
         >
           <Timer className="h-4 w-4" />
-          <span className="hidden sm:inline">
-            {configuredSeconds ? formatDuration(configuredSeconds) : 'Timer'}
-          </span>
+          <span className="hidden sm:inline">{configuredSeconds ? formatDuration(configuredSeconds) : 'Timer'}</span>
         </button>
         <button
           type="submit"
           disabled={!text.trim()}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-medium text-white shadow-sm disabled:opacity-45"
         >
           <Plus className="h-4 w-4" />
           <span>Add</span>
         </button>
       </div>
-
       {showTimerOptions && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
           <span className="text-xs font-medium text-indigo-800">Optional countdown:</span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {TIMER_PRESETS_MINUTES.map((preset) => {
-              const isSelected = configuredSeconds === preset.minutes * 60;
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => applyPreset(preset.minutes)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                    isSelected
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:text-indigo-700'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-
+          {TIMER_PRESETS_MINUTES.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                const h = Math.floor(preset.minutes / 60);
+                const m = preset.minutes % 60;
+                setHours(h > 0 ? String(h) : '');
+                setMinutes(m > 0 ? String(m) : '');
+              }}
+              className="rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200"
+            >
+              {preset.label}
+            </button>
+          ))}
           <div className="flex items-center gap-1.5 sm:ml-auto">
-            <input
-              type="number"
-              min="0"
-              max="23"
-              value={hours}
-              onChange={(e) => setHours(e.target.value)}
-              placeholder="0"
-              aria-label="Hours"
-              className="w-12 rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs text-slate-800 outline-none focus:border-indigo-400"
-            />
+            <input type="number" min="0" max="23" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="0" className="w-12 rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs" />
             <span className="text-xs text-slate-500">h</span>
-            <input
-              type="number"
-              min="0"
-              max="59"
-              value={minutes}
-              onChange={(e) => setMinutes(e.target.value)}
-              placeholder="0"
-              aria-label="Minutes"
-              className="w-12 rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs text-slate-800 outline-none focus:border-indigo-400"
-            />
+            <input type="number" min="0" max="59" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="0" className="w-12 rounded-lg border border-slate-200 bg-white px-2 py-1 text-center text-xs" />
             <span className="text-xs text-slate-500">m</span>
-            {configuredSeconds && (
-              <button
-                type="button"
-                onClick={clearTimer}
-                className="ml-1 text-xs font-medium text-slate-500 hover:text-rose-600"
-              >
-                None
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -876,41 +591,21 @@ function TodoForm({ onAdd, selectedDateLabel }) {
 function FilterBar({ activeFilter, onSelectFilter, counts, onClearCompleted }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-      <div className="inline-flex rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Filter tasks">
-        {FILTERS.map((filterOption) => {
-          const isActive = activeFilter === filterOption.id;
-          return (
-            <button
-              key={filterOption.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => onSelectFilter(filterOption.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition sm:text-sm ${
-                isActive
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>{filterOption.label}</span>
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-xs ${
-                  isActive ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-200/70 text-slate-600'
-                }`}
-              >
-                {counts[filterOption.id]}
-              </span>
-            </button>
-          );
-        })}
+      <div className="inline-flex rounded-xl bg-slate-100 p-1">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => onSelectFilter(f.id)}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${activeFilter === f.id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`}
+          >
+            <span>{f.label}</span>
+            <span className="rounded-full bg-slate-200/70 px-1.5 py-0.5 text-xs">{counts[f.id]}</span>
+          </button>
+        ))}
       </div>
-
       {counts.completed > 0 && (
-        <button
-          type="button"
-          onClick={onClearCompleted}
-          className="text-xs font-medium text-slate-500 transition hover:text-rose-600 sm:text-sm"
-        >
+        <button type="button" onClick={onClearCompleted} className="text-xs font-medium text-slate-500 hover:text-rose-600">
           Clear completed ({counts.completed})
         </button>
       )}
@@ -933,68 +628,39 @@ function ActiveFocusBanner({ task, isRunning, hasNextTask, onToggleTimer, onFini
           </div>
           <p className="mt-0.5 truncate text-sm font-medium text-white">{task.text}</p>
         </div>
-
         <div className="flex items-center gap-2">
-          <span className="font-mono text-xl font-bold tracking-tight tabular-nums text-white sm:text-2xl">
-            {formatDuration(remaining)}
-          </span>
-          <button
-            type="button"
-            onClick={onToggleTimer}
-            aria-label={isRunning ? 'Pause countdown' : 'Resume countdown'}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-white transition hover:bg-white/25"
-          >
+          <span className="font-mono text-xl font-bold tabular-nums sm:text-2xl">{formatDuration(remaining)}</span>
+          <button type="button" onClick={onToggleTimer} className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/15">
             {isRunning ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           </button>
-          <button
-            type="button"
-            onClick={onFinishAndNext}
-            className="inline-flex items-center gap-1 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-medium text-white transition hover:bg-indigo-400"
-          >
+          <button type="button" onClick={onFinishAndNext} className="inline-flex items-center gap-1 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-medium">
             <span>{hasNextTask ? 'Finish & Next' : 'Finish'}</span>
             {hasNextTask && <ArrowRight className="h-3.5 w-3.5" />}
           </button>
         </div>
       </div>
-
       <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-white/15">
-        <div
-          className="h-full rounded-full bg-indigo-400 transition-all duration-500"
-          style={{ width: `${elapsedPct}%` }}
-        />
+        <div className="h-full rounded-full bg-indigo-400 transition-all duration-500" style={{ width: `${elapsedPct}%` }} />
       </div>
     </div>
   );
 }
 
 function TodoItem({
-  task,
-  orderNumber,
-  canMoveUp,
-  canMoveDown,
-  isRunning,
-  onToggle,
-  onEdit,
-  onDelete,
-  onMoveUp,
-  onMoveDown,
-  onStartPause,
-  onResetTimer,
-  onSetTimer,
+  task, orderNumber, canMoveUp, canMoveDown, isRunning,
+  onToggle, onEdit, onDelete, onMoveUp, onMoveDown, onStartPause, onResetTimer, onSetTimer,
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [draftText, setDraftText] = useState(task.text);
   const [draftHours, setDraftHours] = useState('');
   const [draftMinutes, setDraftMinutes] = useState('');
   const [showQuickTimer, setShowQuickTimer] = useState(false);
-  const editInputRef = useRef(null);
 
-  useEffect(() => {
-    if (isEditing && editInputRef.current) {
-      editInputRef.current.focus();
-      editInputRef.current.select();
-    }
-  }, [isEditing]);
+  const hasTimer = task.durationSeconds !== null;
+  const remaining = task.remainingSeconds ?? 0;
+  const isFinishedTimer = hasTimer && remaining === 0 && !task.completed;
+  const timerProgress = hasTimer ? Math.min(100, Math.max(0, ((task.durationSeconds - remaining) / task.durationSeconds) * 100)) : 0;
+  const isPartiallyUsed = hasTimer && remaining < task.durationSeconds;
 
   function startEditing() {
     const split = splitSecondsToInputs(task.durationSeconds);
@@ -1005,81 +671,25 @@ function TodoItem({
     setShowQuickTimer(false);
   }
 
-  function cancelEditing() {
-    setDraftText(task.text);
-    setIsEditing(false);
-  }
-
-  function saveEdit(event) {
-    event.preventDefault();
+  function saveEdit(e) {
+    e.preventDefault();
     const trimmed = draftText.trim();
-    if (!trimmed) {
-      cancelEditing();
-      return;
-    }
-    const newDuration = inputsToSeconds(draftHours, draftMinutes);
-    onEdit(task.id, trimmed, newDuration);
+    if (!trimmed) { setIsEditing(false); return; }
+    onEdit(task.id, trimmed, inputsToSeconds(draftHours, draftMinutes));
     setIsEditing(false);
   }
-
-  function handleKeyDown(event) {
-    if (event.key === 'Escape') {
-      cancelEditing();
-    }
-  }
-
-  const hasTimer = task.durationSeconds !== null;
-  const remaining = task.remainingSeconds ?? 0;
-  const isFinishedTimer = hasTimer && remaining === 0 && !task.completed;
-  const timerProgress = hasTimer
-    ? Math.min(100, Math.max(0, ((task.durationSeconds - remaining) / task.durationSeconds) * 100))
-    : 0;
-  const isPartiallyUsed = hasTimer && remaining < task.durationSeconds;
 
   return (
-    <li
-      className={`group rounded-2xl border bg-white p-3 shadow-sm transition sm:px-4 ${
-        isRunning
-          ? 'border-indigo-300 ring-2 ring-indigo-100'
-          : isFinishedTimer
-            ? 'border-amber-300 bg-amber-50/30'
-            : 'border-slate-100 hover:border-slate-200'
-      }`}
-    >
+    <li className={`rounded-2xl border bg-white p-3 shadow-sm sm:px-4 ${isRunning ? 'border-indigo-300 ring-2 ring-indigo-100' : isFinishedTimer ? 'border-amber-300 bg-amber-50/30' : 'border-slate-100'}`}>
       <div className="flex items-start gap-2.5 sm:gap-3">
         <div className="flex shrink-0 flex-col items-center pt-0.5">
-          <span
-            className={`flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold ${
-              isRunning
-                ? 'bg-indigo-600 text-white'
-                : task.completed
-                  ? 'bg-slate-100 text-slate-400'
-                  : 'bg-slate-100 text-slate-600'
-            }`}
-            title={`Order #${orderNumber}`}
-          >
+          <span className={`flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold ${isRunning ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
             {orderNumber}
           </span>
           {(canMoveUp || canMoveDown) && (
             <div className="mt-1 flex flex-col">
-              <button
-                type="button"
-                onClick={() => onMoveUp(task.id)}
-                disabled={!canMoveUp}
-                aria-label="Move task up"
-                className="text-slate-300 transition hover:text-indigo-600 disabled:opacity-25"
-              >
-                <ChevronUp className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onMoveDown(task.id)}
-                disabled={!canMoveDown}
-                aria-label="Move task down"
-                className="-mt-1 text-slate-300 transition hover:text-indigo-600 disabled:opacity-25"
-              >
-                <ChevronDown className="h-3.5 w-3.5" />
-              </button>
+              <button type="button" onClick={() => onMoveUp(task.id)} disabled={!canMoveUp} className="text-slate-300 disabled:opacity-25"><ChevronUp className="h-3.5 w-3.5" /></button>
+              <button type="button" onClick={() => onMoveDown(task.id)} disabled={!canMoveDown} className="-mt-1 text-slate-300 disabled:opacity-25"><ChevronDown className="h-3.5 w-3.5" /></button>
             </div>
           )}
         </div>
@@ -1087,13 +697,7 @@ function TodoItem({
         <button
           type="button"
           onClick={() => onToggle(task.id)}
-          aria-label={task.completed ? `Mark "${task.text}" as incomplete` : `Mark "${task.text}" as complete`}
-          aria-pressed={task.completed}
-          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition ${
-            task.completed
-              ? 'border-emerald-500 bg-emerald-500 text-white'
-              : 'border-slate-300 bg-white text-transparent hover:border-indigo-400'
-          }`}
+          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${task.completed ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 bg-white text-transparent'}`}
         >
           <Check className="h-3.5 w-3.5 stroke-[3]" />
         </button>
@@ -1101,190 +705,64 @@ function TodoItem({
         <div className="min-w-0 flex-1">
           {isEditing ? (
             <form onSubmit={saveEdit} className="space-y-2.5">
-              <input
-                ref={editInputRef}
-                type="text"
-                value={draftText}
-                onChange={(event) => setDraftText(event.target.value)}
-                onKeyDown={handleKeyDown}
-                aria-label="Edit task text"
-                className="w-full rounded-lg border border-indigo-300 bg-indigo-50/40 px-2.5 py-1.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-indigo-100"
-              />
+              <input type="text" value={draftText} onChange={(e) => setDraftText(e.target.value)} className="w-full rounded-lg border border-indigo-300 bg-indigo-50/40 px-2.5 py-1.5 text-sm" />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs text-slate-600">
                   <Timer className="h-3.5 w-3.5 text-indigo-500" />
-                  <input
-                    type="number"
-                    min="0"
-                    max="23"
-                    value={draftHours}
-                    onChange={(e) => setDraftHours(e.target.value)}
-                    placeholder="0"
-                    aria-label="Edit hours"
-                    className="w-11 rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs outline-none focus:border-indigo-400"
-                  />
+                  <input type="number" min="0" max="23" value={draftHours} onChange={(e) => setDraftHours(e.target.value)} placeholder="0" className="w-11 rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs" />
                   <span>h</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="59"
-                    value={draftMinutes}
-                    onChange={(e) => setDraftMinutes(e.target.value)}
-                    placeholder="0"
-                    aria-label="Edit minutes"
-                    className="w-11 rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs outline-none focus:border-indigo-400"
-                  />
+                  <input type="number" min="0" max="59" value={draftMinutes} onChange={(e) => setDraftMinutes(e.target.value)} placeholder="0" className="w-11 rounded-md border border-slate-200 px-1.5 py-1 text-center text-xs" />
                   <span>m</span>
-                  <span className="text-[11px] text-slate-400">(blank = no timer)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={cancelEditing}
-                    className="rounded-lg px-2.5 py-1 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-indigo-700"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    Save
-                  </button>
+                  <button type="button" onClick={() => setIsEditing(false)} className="rounded-lg px-2.5 py-1 text-xs text-slate-500">Cancel</button>
+                  <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white"><Check className="h-3.5 w-3.5" />Save</button>
                 </div>
               </div>
             </form>
           ) : (
             <>
               <div className="flex items-start justify-between gap-2">
-                <span
-                  onDoubleClick={startEditing}
-                  title="Double-click to edit"
-                  className={`flex-1 min-w-0 break-words text-sm transition select-none sm:text-base ${
-                    task.completed ? 'text-slate-400 line-through' : 'text-slate-800'
-                  }`}
-                >
-                  {task.text}
-                </span>
-
-                <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition sm:opacity-75 sm:group-hover:opacity-100">
+                <span onDoubleClick={startEditing} className={`flex-1 min-w-0 break-words text-sm sm:text-base ${task.completed ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{task.text}</span>
+                <div className="flex shrink-0 items-center gap-0.5">
                   {!hasTimer && !task.completed && (
-                    <button
-                      type="button"
-                      onClick={() => setShowQuickTimer((prev) => !prev)}
-                      aria-label={`Set countdown for "${task.text}"`}
-                      title="Set countdown"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600"
-                    >
-                      <Timer className="h-4 w-4" />
-                    </button>
+                    <button type="button" onClick={() => setShowQuickTimer((p) => !p)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Timer className="h-4 w-4" /></button>
                   )}
-                  <button
-                    type="button"
-                    onClick={startEditing}
-                    aria-label={`Edit "${task.text}"`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600"
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDelete(task.id)}
-                    aria-label={`Delete "${task.text}"`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <button type="button" onClick={startEditing} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"><Pencil className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => onDelete(task.id)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
 
               {hasTimer && !task.completed && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-xs font-semibold tabular-nums ${
-                      isRunning
-                        ? 'bg-indigo-600 text-white'
-                        : isFinishedTimer
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
+                  <span className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-xs font-semibold tabular-nums ${isRunning ? 'bg-indigo-600 text-white' : isFinishedTimer ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}`}>
                     <Timer className="h-3.5 w-3.5" />
                     {isFinishedTimer ? "Time's up!" : formatDuration(remaining)}
                   </span>
-
                   {!isFinishedTimer && (
-                    <button
-                      type="button"
-                      onClick={() => onStartPause(task.id)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                        isRunning
-                          ? 'bg-slate-800 text-white hover:bg-slate-700'
-                          : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                      }`}
-                    >
-                      {isRunning ? (
-                        <>
-                          <Pause className="h-3 w-3" />
-                          <span>Pause</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="h-3 w-3" />
-                          <span>{isPartiallyUsed ? 'Resume' : 'Start'}</span>
-                        </>
-                      )}
+                    <button type="button" onClick={() => onStartPause(task.id)} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium ${isRunning ? 'bg-slate-800 text-white' : 'bg-indigo-50 text-indigo-700'}`}>
+                      {isRunning ? <><Pause className="h-3 w-3" /><span>Pause</span></> : <><Play className="h-3 w-3" /><span>{isPartiallyUsed ? 'Resume' : 'Start'}</span></>}
                     </button>
                   )}
-
                   {isPartiallyUsed && (
-                    <button
-                      type="button"
-                      onClick={() => onResetTimer(task.id)}
-                      aria-label="Reset countdown"
-                      title="Reset countdown"
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      <span>Reset</span>
+                    <button type="button" onClick={() => onResetTimer(task.id)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500">
+                      <RotateCcw className="h-3 w-3" /><span>Reset</span>
                     </button>
                   )}
-
                   <div className="h-1 min-w-[60px] flex-1 overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        isFinishedTimer ? 'bg-amber-500' : 'bg-indigo-500'
-                      }`}
-                      style={{ width: `${timerProgress}%` }}
-                    />
+                    <div className={`h-full rounded-full ${isFinishedTimer ? 'bg-amber-500' : 'bg-indigo-500'}`} style={{ width: `${timerProgress}%` }} />
                   </div>
                 </div>
               )}
 
               {showQuickTimer && !hasTimer && !task.completed && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 p-2">
-                  <span className="mr-1 text-[11px] font-medium text-slate-500">Quick timer:</span>
                   {TIMER_PRESETS_MINUTES.map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => {
-                        onSetTimer(task.id, preset.minutes * 60);
-                        setShowQuickTimer(false);
-                      }}
-                      className="rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200 transition hover:bg-indigo-50 hover:text-indigo-700 hover:ring-indigo-200"
-                    >
+                    <button key={preset.label} type="button" onClick={() => { onSetTimer(task.id, preset.minutes * 60); setShowQuickTimer(false); }} className="rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
                       {preset.label}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickTimer(false)}
-                    className="ml-auto text-[11px] text-slate-400 hover:text-slate-700"
-                  >
-                    Close
-                  </button>
+                  <button type="button" onClick={() => setShowQuickTimer(false)} className="ml-auto text-[11px] text-slate-400">Close</button>
                 </div>
               )}
             </>
@@ -1297,7 +775,6 @@ function TodoItem({
 
 export default function App() {
   const todayKey = getTodayKey();
-
   const [tasks, setTasks] = useState(() => loadSavedTasks());
   const [selectedDate, setSelectedDate] = useState(() => getTodayKey());
   const [filter, setFilter] = useState('all');
@@ -1307,37 +784,26 @@ export default function App() {
   const [lastFocusedTaskId, setLastFocusedTaskId] = useState(initialTimer.taskId);
   const [notifPermission, setNotifPermission] = useState(() => {
     if (getNativePlugins()) return 'default';
-    try {
-      return typeof window !== 'undefined' && 'Notification' in window
-        ? Notification.permission
-        : 'unsupported';
-    } catch {
-      return 'unsupported';
-    }
+    try { return typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'; } catch { return 'unsupported'; }
   });
 
   useEffect(() => {
     const native = getNativePlugins();
     if (!native || !native.LocalNotifications) return;
-    native.LocalNotifications.checkPermissions()
-      .then((status) => {
-        if (status && status.display === 'granted') {
-          setNotifPermission('granted');
-        } else if (status && status.display === 'denied') {
-          setNotifPermission('denied');
-        } else {
-          setNotifPermission('default');
-        }
-      })
-      .catch(() => {});
+    native.LocalNotifications.checkPermissions().then((status) => {
+      if (status && status.display === 'granted') {
+        setNotifPermission('granted');
+      } else {
+        setNotifPermission('default');
+        native.LocalNotifications.requestPermissions().then((res) => {
+          if (res && res.display === 'granted') setNotifPermission('granted');
+        }).catch(() => {});
+      }
+    }).catch(() => {});
   }, []);
 
   const [notifPromptDismissed, setNotifPromptDismissed] = useState(() => {
-    try {
-      return window.localStorage.getItem('studytime-notif-prompt-dismissed') === '1';
-    } catch {
-      return false;
-    }
+    try { return window.localStorage.getItem('studytime-notif-prompt-dismissed') === '1'; } catch { return false; }
   });
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [reminderDismissed, setReminderDismissed] = useState(false);
@@ -1346,11 +812,7 @@ export default function App() {
   const [finishedBannerText, setFinishedBannerText] = useState(null);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
-    } catch {
-      // ignore
-    }
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks)); } catch {}
   }, [tasks]);
 
   useEffect(() => {
@@ -1359,47 +821,36 @@ export default function App() {
 
   useEffect(() => {
     if (!activeTaskId || !activeEndTime) return undefined;
+    let finishedTargetText = null;
 
     function syncRemainingTime() {
       const nextRemaining = Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000));
-
       setTasks((prevTasks) => {
         const target = prevTasks.find((t) => t.id === activeTaskId);
         if (!target || target.remainingSeconds === null) return prevTasks;
         if (target.remainingSeconds === nextRemaining) return prevTasks;
-
-        const updated = prevTasks.map((task) =>
-          task.id === activeTaskId
-            ? { ...task, remainingSeconds: nextRemaining }
-            : task
-        );
-
-        if (nextRemaining === 0) {
-          setActiveTaskId(null);
-          setActiveEndTime(null);
-          setFinishedBannerText(target.text);
-          playFinishChime();
-          triggerFinishAlarm(target.text);
-        }
-
-        return updated;
+        if (nextRemaining === 0) finishedTargetText = target.text;
+        return prevTasks.map((task) => task.id === activeTaskId ? { ...task, remainingSeconds: nextRemaining } : task);
       });
+
+      if (nextRemaining === 0 && finishedTargetText) {
+        setActiveTaskId(null);
+        setActiveEndTime(null);
+        setFinishedBannerText(finishedTargetText);
+        playFinishChime();
+        showAppNotification('StudyTime — Finished!', `Time is up for: "${finishedTargetText}". Great work!`, { tag: 'studytime-finish', renotify: true, requireInteraction: true });
+        finishedTargetText = null;
+      }
     }
 
     syncRemainingTime();
     const intervalId = window.setInterval(syncRemainingTime, 1000);
-
-    function handleVisibilityChange() {
-      if (document.visibilityState === 'visible') {
-        syncRemainingTime();
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const onVis = () => { if (document.visibilityState === 'visible') syncRemainingTime(); };
+    document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', syncRemainingTime);
-
     return () => {
       window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', syncRemainingTime);
     };
   }, [activeTaskId, activeEndTime]);
@@ -1409,316 +860,181 @@ export default function App() {
     if (native && native.LocalNotifications) {
       try {
         const status = await native.LocalNotifications.requestPermissions();
-        const granted = status && status.display === 'granted';
-        setNotifPermission(granted ? 'granted' : 'denied');
+        setNotifPermission(status && status.display === 'granted' ? 'granted' : 'denied');
         return;
-      } catch {
-        // fallback
-      }
+      } catch {}
     }
     try {
       if (!('Notification' in window)) return;
       const result = await Notification.requestPermission();
       setNotifPermission(result);
-      if (result === 'granted') {
-        showAppNotification(
-          'StudyTime Alerts Ready',
-          'You will be notified when your focus countdown starts and finishes.',
-          { tag: 'studytime-ready' }
-        );
-      }
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
 
   function handleDismissNotifPrompt() {
     setNotifPromptDismissed(true);
-    try {
-      window.localStorage.setItem('studytime-notif-prompt-dismissed', '1');
-    } catch {
-      // ignore
-    }
+    try { window.localStorage.setItem('studytime-notif-prompt-dismissed', '1'); } catch {}
   }
 
   function handleAddTask(text, durationSeconds) {
-    const newTask = {
+    setTasks((prev) => [...prev, {
       id: createTaskId(),
       text,
       completed: false,
       date: selectedDate,
       durationSeconds: durationSeconds ?? null,
       remainingSeconds: durationSeconds ?? null,
-    };
-    setTasks((prevTasks) => [...prevTasks, newTask]);
+    }]);
   }
 
   function findNextIncompleteTask(currentTasks, dateKey, afterTaskId) {
-    const dayTasks = currentTasks.filter((t) => t.date === dateKey && !t.completed && t.id !== afterTaskId);
-    return dayTasks[0] || null;
+    return currentTasks.filter((t) => t.date === dateKey && !t.completed && t.id !== afterTaskId)[0] || null;
   }
 
   function handleToggleTask(id) {
     const target = tasks.find((t) => t.id === id);
     if (!target) return;
-
     const willComplete = !target.completed;
-    setTasks((prevTasks) =>
-      prevTasks.map((task) =>
-        task.id === id ? { ...task, completed: willComplete } : task
-      )
-    );
-
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, completed: willComplete } : t)));
     if (willComplete) {
-      if (activeTaskId === id) {
-        setActiveTaskId(null);
-        setActiveEndTime(null);
-        stopLiveTimerAlert();
-      }
-      if (lastFocusedTaskId === id) {
-        setLastFocusedTaskId(null);
-      }
-      if (finishedBannerText === target.text) {
-        setFinishedBannerText(null);
-      }
+      stopFinishAlarm();
+      if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
+      if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
+      if (finishedBannerText === target.text) setFinishedBannerText(null);
       const nextTask = findNextIncompleteTask(tasks, target.date, id);
       setNextPromptTaskId(nextTask ? nextTask.id : null);
-    } else if (nextPromptTaskId === id) {
-      setNextPromptTaskId(null);
     }
   }
 
   function handleEditTask(id, newText, newDurationSeconds) {
-    const existingTask = tasks.find((t) => t.id === id);
-    const durationChanged = existingTask
-      ? existingTask.durationSeconds !== newDurationSeconds
-      : true;
-
+    const existing = tasks.find((t) => t.id === id);
+    const changed = existing ? existing.durationSeconds !== newDurationSeconds : true;
     if (activeTaskId === id) {
       if (newDurationSeconds === null) {
-        setActiveTaskId(null);
-        setActiveEndTime(null);
-        stopLiveTimerAlert();
-      } else if (durationChanged) {
+        setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert();
+      } else if (changed) {
         const nextEnd = Date.now() + newDurationSeconds * 1000;
         setActiveEndTime(nextEnd);
         setFinishedBannerText(null);
+        stopFinishAlarm();
         startLiveTimerAlert(newText, nextEnd, newDurationSeconds);
       }
     }
-
-    setTasks((prevTasks) =>
-      prevTasks.map((task) => {
-        if (task.id !== id) return task;
-        const changed = task.durationSeconds !== newDurationSeconds;
-        return {
-          ...task,
-          text: newText,
-          durationSeconds: newDurationSeconds,
-          remainingSeconds:
-            newDurationSeconds === null
-              ? null
-              : changed
-                ? newDurationSeconds
-                : task.remainingSeconds,
-        };
-      })
-    );
+    setTasks((prev) => prev.map((t) => {
+      if (t.id !== id) return t;
+      const dChanged = t.durationSeconds !== newDurationSeconds;
+      return {
+        ...t,
+        text: newText,
+        durationSeconds: newDurationSeconds,
+        remainingSeconds: newDurationSeconds === null ? null : dChanged ? newDurationSeconds : t.remainingSeconds,
+      };
+    }));
   }
 
   function handleDeleteTask(id) {
-    if (activeTaskId === id) {
-      setActiveTaskId(null);
-      setActiveEndTime(null);
-      stopLiveTimerAlert();
-    } else if (lastFocusedTaskId === id) {
-      stopLiveTimerAlert();
-    }
+    stopFinishAlarm();
+    if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
     if (lastFocusedTaskId === id) setLastFocusedTaskId(null);
     if (nextPromptTaskId === id) setNextPromptTaskId(null);
-    setTasks((prevTasks) => prevTasks.filter((task) => task.id !== id));
+    setTasks((prev) => prev.filter((t) => t.id !== id));
   }
 
   function handleClearCompleted() {
-    setTasks((prevTasks) =>
-      prevTasks.filter((task) => !(task.date === selectedDate && task.completed))
-    );
+    setTasks((prev) => prev.filter((t) => !(t.date === selectedDate && t.completed)));
   }
 
   function handleMoveTask(id, direction) {
-    setTasks((prevTasks) => {
+    setTasks((prev) => {
       const dayIndices = [];
-      prevTasks.forEach((task, idx) => {
-        if (task.date === selectedDate) dayIndices.push(idx);
-      });
-
-      const posInDay = dayIndices.findIndex((globalIdx) => prevTasks[globalIdx].id === id);
-      const swapPos = posInDay + direction;
-      if (posInDay === -1 || swapPos < 0 || swapPos >= dayIndices.length) {
-        return prevTasks;
-      }
-
-      const nextTasks = [...prevTasks];
-      const idxA = dayIndices[posInDay];
-      const idxB = dayIndices[swapPos];
-      [nextTasks[idxA], nextTasks[idxB]] = [nextTasks[idxB], nextTasks[idxA]];
-      return nextTasks;
+      prev.forEach((t, idx) => { if (t.date === selectedDate) dayIndices.push(idx); });
+      const pos = dayIndices.findIndex((idx) => prev[idx].id === id);
+      const swap = pos + direction;
+      if (pos === -1 || swap < 0 || swap >= dayIndices.length) return prev;
+      const next = [...prev];
+      [next[dayIndices[pos]], next[dayIndices[swap]]] = [next[dayIndices[swap]], next[dayIndices[pos]]];
+      return next;
     });
   }
 
   function handleStartPause(id) {
     setFinishedBannerText(null);
+    stopFinishAlarm();
     setNextPromptTaskId(null);
     const target = tasks.find((t) => t.id === id);
     if (!target || target.durationSeconds === null) return;
-
     if (activeTaskId === id) {
-      const pausedRemaining = activeEndTime
-        ? Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000))
-        : target.remainingSeconds;
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === id ? { ...t, remainingSeconds: pausedRemaining } : t
-        )
-      );
-      setActiveTaskId(null);
-      setActiveEndTime(null);
+      const pausedRemaining = activeEndTime ? Math.max(0, Math.ceil((activeEndTime - Date.now()) / 1000)) : target.remainingSeconds;
+      setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, remainingSeconds: pausedRemaining } : t)));
+      setActiveTaskId(null); setActiveEndTime(null);
       stopLiveTimerAlert();
     } else {
-      const secondsToRun =
-        target.remainingSeconds === 0 ? target.durationSeconds : target.remainingSeconds;
+      const secondsToRun = target.remainingSeconds === 0 ? target.durationSeconds : target.remainingSeconds;
       if (target.remainingSeconds === 0) {
-        setTasks((prev) =>
-          prev.map((t) =>
-            t.id === id ? { ...t, remainingSeconds: t.durationSeconds } : t
-          )
-        );
+        setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, remainingSeconds: t.durationSeconds } : t)));
       }
-      const nextEndTime = Date.now() + secondsToRun * 1000;
-      setActiveTaskId(id);
-      setActiveEndTime(nextEndTime);
-      setLastFocusedTaskId(id);
-      startLiveTimerAlert(target.text, nextEndTime, secondsToRun);
+      const nextEnd = Date.now() + secondsToRun * 1000;
+      setActiveTaskId(id); setActiveEndTime(nextEnd); setLastFocusedTaskId(id);
+      startLiveTimerAlert(target.text, nextEnd, secondsToRun);
     }
   }
 
   function handleResetTimer(id) {
-    if (activeTaskId === id) {
-      setActiveTaskId(null);
-      setActiveEndTime(null);
-      stopLiveTimerAlert();
-    }
+    stopFinishAlarm();
+    if (activeTaskId === id) { setActiveTaskId(null); setActiveEndTime(null); stopLiveTimerAlert(); }
     setFinishedBannerText(null);
-    setTasks((prevTasks) =>
-      prevTasks.map((task) =>
-        task.id === id && task.durationSeconds !== null
-          ? { ...task, remainingSeconds: task.durationSeconds }
-          : task
-      )
-    );
+    setTasks((prev) => prev.map((t) => (t.id === id && t.durationSeconds !== null ? { ...t, remainingSeconds: t.durationSeconds } : t)));
   }
 
   function handleSetTimer(id, durationSeconds) {
-    setTasks((prevTasks) =>
-      prevTasks.map((task) =>
-        task.id === id
-          ? { ...task, durationSeconds, remainingSeconds: durationSeconds }
-          : task
-      )
-    );
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, durationSeconds, remainingSeconds: durationSeconds } : t)));
   }
 
   function handleFinishAndNext(taskId) {
+    stopFinishAlarm();
     const current = tasks.find((t) => t.id === taskId);
     if (!current) return;
-
     const nextTask = findNextIncompleteTask(tasks, current.date, taskId);
-    setTasks((prev) =>
-      prev.map((t) => (t.id === taskId ? { ...t, completed: true } : t))
-    );
-    setActiveTaskId(null);
-    setActiveEndTime(null);
-    setLastFocusedTaskId(null);
-    setFinishedBannerText(null);
-
-    if (nextTask) {
-      if (nextTask.durationSeconds !== null) {
-        const nextSeconds =
-          nextTask.remainingSeconds === 0
-            ? nextTask.durationSeconds
-            : nextTask.remainingSeconds;
-        if (nextTask.remainingSeconds === 0) {
-          setTasks((prev) =>
-            prev.map((t) =>
-              t.id === nextTask.id
-                ? { ...t, remainingSeconds: t.durationSeconds }
-                : t
-            )
-          );
-        }
-        const nextEnd = Date.now() + nextSeconds * 1000;
-        setActiveTaskId(nextTask.id);
-        setActiveEndTime(nextEnd);
-        setLastFocusedTaskId(nextTask.id);
-        setNextPromptTaskId(null);
-        startLiveTimerAlert(nextTask.text, nextEnd, nextSeconds);
-      } else {
-        setNextPromptTaskId(nextTask.id);
-      }
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, completed: true } : t)));
+    setActiveTaskId(null); setActiveEndTime(null); setLastFocusedTaskId(null); setFinishedBannerText(null);
+    stopLiveTimerAlert();
+    if (nextTask && nextTask.durationSeconds !== null) {
+      const nextSeconds = nextTask.remainingSeconds === 0 ? nextTask.durationSeconds : nextTask.remainingSeconds;
+      const nextEnd = Date.now() + nextSeconds * 1000;
+      setActiveTaskId(nextTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextTask.id);
+      startLiveTimerAlert(nextTask.text, nextEnd, nextSeconds);
+    } else if (nextTask) {
+      setNextPromptTaskId(nextTask.id);
     }
   }
 
   function handleMoveOverdueToToday() {
-    setTasks((prevTasks) =>
-      prevTasks.map((task) =>
-        !task.completed && task.date < todayKey ? { ...task, date: todayKey } : task
-      )
-    );
+    setTasks((prev) => prev.map((t) => (!t.completed && t.date < todayKey ? { ...t, date: todayKey } : t)));
     setSelectedDate(todayKey);
     setReminderDismissed(true);
   }
 
-  const tasksByDate = tasks.reduce((acc, task) => {
-    if (!acc[task.date]) acc[task.date] = { total: 0, incomplete: 0 };
-    acc[task.date].total += 1;
-    if (!task.completed) acc[task.date].incomplete += 1;
+  const tasksByDate = tasks.reduce((acc, t) => {
+    if (!acc[t.date]) acc[t.date] = { total: 0, incomplete: 0 };
+    acc[t.date].total += 1;
+    if (!t.completed) acc[t.date].incomplete += 1;
     return acc;
   }, {});
 
-  const overdueTasks = tasks.filter((task) => !task.completed && task.date < todayKey);
-  const earliestOverdueDate = overdueTasks.length > 0
-    ? overdueTasks.map((t) => t.date).sort()[0]
-    : null;
-
-  const dayTasks = tasks.filter((task) => task.date === selectedDate);
-
+  const overdueTasks = tasks.filter((t) => !t.completed && t.date < todayKey);
+  const earliestOverdueDate = overdueTasks.length > 0 ? overdueTasks.map((t) => t.date).sort()[0] : null;
+  const dayTasks = tasks.filter((t) => t.date === selectedDate);
   const counts = {
     all: dayTasks.length,
-    active: dayTasks.filter((task) => !task.completed).length,
-    completed: dayTasks.filter((task) => task.completed).length,
+    active: dayTasks.filter((t) => !t.completed).length,
+    completed: dayTasks.filter((t) => t.completed).length,
   };
-
-  const filteredTasks = dayTasks.filter((task) => {
-    if (filter === 'active') return !task.completed;
-    if (filter === 'completed') return task.completed;
-    return true;
-  });
-
-  const completionPercent =
-    counts.all === 0 ? 0 : Math.round((counts.completed / counts.all) * 100);
-
+  const filteredTasks = dayTasks.filter((t) => (filter === 'active' ? !t.completed : filter === 'completed' ? t.completed : true));
+  const completionPercent = counts.all === 0 ? 0 : Math.round((counts.completed / counts.all) * 100);
   const focusTask = tasks.find((t) => t.id === (activeTaskId || lastFocusedTaskId));
-  const showFocusBanner = Boolean(
-    focusTask && !focusTask.completed && focusTask.durationSeconds !== null
-  );
-  const hasNextForFocus = showFocusBanner
-    ? Boolean(findNextIncompleteTask(tasks, focusTask.date, focusTask.id))
-    : false;
-
-  const nextPromptTask = nextPromptTaskId
-    ? tasks.find((t) => t.id === nextPromptTaskId && !t.completed)
-    : null;
-
+  const showFocusBanner = Boolean(focusTask && !focusTask.completed && focusTask.durationSeconds !== null);
+  const hasNextForFocus = showFocusBanner ? Boolean(findNextIncompleteTask(tasks, focusTask.date, focusTask.id)) : false;
+  const nextPromptTask = nextPromptTaskId ? tasks.find((t) => t.id === nextPromptTaskId && !t.completed) : null;
   const selectedDateLabel = formatDateHeading(selectedDate);
 
   return (
@@ -1726,81 +1042,35 @@ export default function App() {
       <div className="mx-auto max-w-2xl">
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => setIsCalendarOpen(true)}
-              aria-label="Open calendar to choose a day"
-              className="relative inline-flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200/80 transition hover:bg-indigo-50 hover:text-indigo-700 hover:ring-indigo-200"
-            >
+            <button type="button" onClick={() => setIsCalendarOpen(true)} className="relative inline-flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200/80">
               <Calendar className="h-4 w-4 text-indigo-600" />
               <span>{formatShortDate(selectedDate)}</span>
               {overdueTasks.length > 0 && (
-                <span
-                  className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white"
-                  title={`${overdueTasks.length} unfinished from earlier day(s)`}
-                >
-                  {overdueTasks.length}
-                </span>
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">{overdueTasks.length}</span>
               )}
             </button>
-
             <div className="flex items-center gap-2.5">
               <div className="hidden h-10 w-10 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm sm:flex">
                 <ClipboardList className="h-5 w-5" />
               </div>
               <div>
-                <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
-                  {selectedDateLabel}&apos;s Goals
-                </h1>
-                <p className="text-xs text-slate-500">
-                  {counts.all === 0
-                    ? 'No goals yet'
-                    : `${counts.active} left · ${completionPercent}% done`}
-                </p>
+                <h1 className="text-lg font-bold tracking-tight sm:text-xl">{selectedDateLabel}&apos;s Goals</h1>
+                <p className="text-xs text-slate-500">{counts.all === 0 ? 'No goals yet' : `${counts.active} left · ${completionPercent}% done`}</p>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             {notifPermission === 'default' && (
-              <button
-                type="button"
-                onClick={handleEnableNotifications}
-                title="Enable countdown notifications"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-2.5 py-2 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200/80 transition hover:bg-indigo-100"
-              >
+              <button type="button" onClick={handleEnableNotifications} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-2.5 py-2 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200/80">
                 <BellRing className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Alerts</span>
               </button>
             )}
             <div className="flex items-center gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200/70">
-              <button
-                type="button"
-                onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))}
-                aria-label="Previous day"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedDate(todayKey)}
-                className={`rounded-lg px-2 py-1 text-xs font-medium transition ${
-                  selectedDate === todayKey
-                    ? 'bg-indigo-50 text-indigo-700'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))}
-                aria-label="Next day"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
+              <button type="button" onClick={() => setSelectedDate((d) => shiftDateKey(d, -1))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronLeft className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setSelectedDate(todayKey)} className={`rounded-lg px-2 py-1 text-xs font-medium ${selectedDate === todayKey ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600'}`}>Today</button>
+              <button type="button" onClick={() => setSelectedDate((d) => shiftDateKey(d, 1))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500"><ChevronRight className="h-4 w-4" /></button>
             </div>
           </div>
         </header>
@@ -1809,56 +1079,25 @@ export default function App() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900 shadow-sm">
             <div className="flex items-center gap-2.5">
               <Bell className="h-4 w-4 shrink-0 text-amber-600" />
-              <p className="text-xs font-medium sm:text-sm">
-                You have{' '}
-                <strong>
-                  {overdueTasks.length} unfinished{' '}
-                  {overdueTasks.length === 1 ? 'task' : 'tasks'}
-                </strong>{' '}
-                from previous {overdueTasks.length === 1 ? 'day' : 'days'}.
-              </p>
+              <p className="text-xs font-medium sm:text-sm">You have <strong>{overdueTasks.length} unfinished {overdueTasks.length === 1 ? 'task' : 'tasks'}</strong> from previous {overdueTasks.length === 1 ? 'day' : 'days'}.</p>
             </div>
             <div className="flex items-center gap-2">
-              {earliestOverdueDate && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedDate(earliestOverdueDate)}
-                  className="rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200 transition hover:bg-amber-100"
-                >
-                  Review
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleMoveOverdueToToday}
-                className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-amber-700"
-              >
-                Move to Today
-              </button>
-              <button
-                type="button"
-                onClick={() => setReminderDismissed(true)}
-                aria-label="Dismiss reminder"
-                className="rounded-lg p-1 text-amber-600 transition hover:bg-amber-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              {earliestOverdueDate && <button type="button" onClick={() => setSelectedDate(earliestOverdueDate)} className="rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">Review</button>}
+              <button type="button" onClick={handleMoveOverdueToToday} className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-medium text-white">Move to Today</button>
+              <button type="button" onClick={() => setReminderDismissed(true)} className="rounded-lg p-1 text-amber-600"><X className="h-4 w-4" /></button>
             </div>
           </div>
         )}
 
         {finishedBannerText && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900 shadow-sm">
-            <p className="text-xs font-medium sm:text-sm">
-              Countdown finished for <strong>&ldquo;{finishedBannerText}&rdquo;</strong> — ready to mark it done and move to the next task?
-            </p>
+            <p className="text-xs font-medium sm:text-sm">Countdown finished for <strong>&ldquo;{finishedBannerText}&rdquo;</strong> — tap Stop Alarm or mark it done.</p>
             <button
               type="button"
-              onClick={() => setFinishedBannerText(null)}
-              aria-label="Dismiss alert"
-              className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100"
+              onClick={() => { setFinishedBannerText(null); stopFinishAlarm(); }}
+              className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white"
             >
-              <X className="h-4 w-4" />
+              Stop Alarm
             </button>
           </div>
         )}
@@ -1876,82 +1115,33 @@ export default function App() {
 
           {nextPromptTask && !activeTaskId && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/70 px-4 py-3">
-              <p className="text-xs text-indigo-900 sm:text-sm">
-                Next up: <strong>{nextPromptTask.text}</strong>
-              </p>
+              <p className="text-xs text-indigo-900 sm:text-sm">Next up: <strong>{nextPromptTask.text}</strong></p>
               <div className="flex items-center gap-1.5">
                 {nextPromptTask.durationSeconds !== null ? (
-                  <button
-                    type="button"
-                    onClick={() => handleStartPause(nextPromptTask.id)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700"
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    Start ({formatDuration(nextPromptTask.remainingSeconds)})
+                  <button type="button" onClick={() => handleStartPause(nextPromptTask.id)} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white">
+                    <Play className="h-3.5 w-3.5" />Start ({formatDuration(nextPromptTask.remainingSeconds)})
                   </button>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextEnd = Date.now() + 1800 * 1000;
-                        handleSetTimer(nextPromptTask.id, 1800);
-                        setActiveTaskId(nextPromptTask.id);
-                        setActiveEndTime(nextEnd);
-                        setLastFocusedTaskId(nextPromptTask.id);
-                        setNextPromptTaskId(null);
-                        startLiveTimerAlert(nextPromptTask.text, nextEnd, 1800);
-                      }}
-                      className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-700"
-                    >
-                      Start 30m
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextEnd = Date.now() + 7200 * 1000;
-                        handleSetTimer(nextPromptTask.id, 7200);
-                        setActiveTaskId(nextPromptTask.id);
-                        setActiveEndTime(nextEnd);
-                        setLastFocusedTaskId(nextPromptTask.id);
-                        setNextPromptTaskId(null);
-                        startLiveTimerAlert(nextPromptTask.text, nextEnd, 7200);
-                      }}
-                      className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200 transition hover:bg-indigo-50"
-                    >
-                      Start 2h
-                    </button>
-                  </>
+                  <button type="button" onClick={() => {
+                    const nextEnd = Date.now() + 1800 * 1000;
+                    handleSetTimer(nextPromptTask.id, 1800);
+                    setActiveTaskId(nextPromptTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextPromptTask.id); setNextPromptTaskId(null);
+                    startLiveTimerAlert(nextPromptTask.text, nextEnd, 1800);
+                  }} className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white">Start 30m</button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setNextPromptTaskId(null)}
-                  aria-label="Dismiss next task prompt"
-                  className="rounded-lg p-1 text-indigo-400 hover:text-indigo-700"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <button type="button" onClick={() => setNextPromptTaskId(null)} className="rounded-lg p-1 text-indigo-400"><X className="h-4 w-4" /></button>
               </div>
             </div>
           )}
 
           {counts.all > 0 && (
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-indigo-600 transition-all duration-300"
-                style={{ width: `${completionPercent}%` }}
-              />
+              <div className="h-full rounded-full bg-indigo-600 transition-all duration-300" style={{ width: `${completionPercent}%` }} />
             </div>
           )}
 
           <TodoForm onAdd={handleAddTask} selectedDateLabel={selectedDateLabel} />
-
-          <FilterBar
-            activeFilter={filter}
-            onSelectFilter={setFilter}
-            counts={counts}
-            onClearCompleted={handleClearCompleted}
-          />
+          <FilterBar activeFilter={filter} onSelectFilter={setFilter} counts={counts} onClearCompleted={handleClearCompleted} />
 
           {filteredTasks.length > 0 ? (
             <ul className="space-y-2.5">
@@ -1979,84 +1169,37 @@ export default function App() {
             </ul>
           ) : (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-10 text-center">
-              <p className="text-sm font-medium text-slate-600">
-                {counts.all === 0
-                  ? `No goals planned for ${selectedDateLabel.toLowerCase()}.`
-                  : filter === 'active'
-                    ? 'All caught up — no active goals left.'
-                    : 'No completed goals yet.'}
-              </p>
-              <p className="mt-1 text-xs text-slate-400">
-                {counts.all === 0
-                  ? 'Add a task above, with or without a countdown timer.'
-                  : 'Try switching filters or picking another day in the calendar.'}
-              </p>
+              <p className="text-sm font-medium text-slate-600">No goals planned for {selectedDateLabel.toLowerCase()}.</p>
             </div>
           )}
         </main>
 
         <footer className="mt-4 flex flex-wrap items-center justify-center gap-2 text-center text-xs text-slate-400">
           <span>StudyTime · Saved locally in your browser.</span>
-          <button
-            type="button"
-            onClick={() => setShowSplash(true)}
-            className="font-medium text-indigo-500 underline-offset-2 hover:underline"
-          >
-            Replay intro
-          </button>
+          <button type="button" onClick={() => setShowSplash(true)} className="font-medium text-indigo-500 underline">Replay intro</button>
         </footer>
       </div>
 
       {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
 
       {!showSplash && notifPermission === 'default' && !notifPromptDismissed && (
-        <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[2px]"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Enable StudyTime notifications"
-        >
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[2px]">
           <div className="w-full max-w-xs rounded-3xl bg-white p-6 text-center shadow-2xl ring-1 ring-slate-200/80">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
               <BellRing className="h-6 w-6" />
             </div>
-            <h2 className="text-base font-bold text-slate-900">
-              Enable StudyTime Alerts?
-            </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-              Get notified when your focus countdown starts, moves to the next task, or finishes.
-            </p>
+            <h2 className="text-base font-bold text-slate-900">Enable StudyTime Alerts?</h2>
+            <p className="mt-1.5 text-xs text-slate-500">Get loud alarm notifications when your countdown finishes, even in the background.</p>
             <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  await handleEnableNotifications();
-                  handleDismissNotifPrompt();
-                }}
-                className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
-              >
-                Allow Notifications
-              </button>
-              <button
-                type="button"
-                onClick={handleDismissNotifPrompt}
-                className="w-full rounded-xl px-4 py-2 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
-              >
-                Maybe later
-              </button>
+              <button type="button" onClick={async () => { await handleEnableNotifications(); handleDismissNotifPrompt(); }} className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white">Allow Notifications</button>
+              <button type="button" onClick={handleDismissNotifPrompt} className="w-full rounded-xl px-4 py-2 text-xs font-medium text-slate-500">Maybe later</button>
             </div>
           </div>
         </div>
       )}
 
       {isCalendarOpen && (
-        <CalendarPanel
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
-          onClose={() => setIsCalendarOpen(false)}
-          tasksByDate={tasksByDate}
-          todayKey={todayKey}
-        />
+        <CalendarPanel selectedDate={selectedDate} onSelectDate={setSelectedDate} onClose={() => setIsCalendarOpen(false)} tasksByDate={tasksByDate} todayKey={todayKey} />
       )}
     </div>
   );
