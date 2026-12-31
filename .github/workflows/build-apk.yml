@@ -476,10 +476,15 @@ jobs:
 
           import android.Manifest;
           import android.content.pm.PackageManager;
+          import android.graphics.Color;
           import android.os.Build;
           import android.os.Bundle;
+          import android.view.View;
+          import android.view.Window;
           import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
@@ -489,6 +494,23 @@ jobs:
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(CountdownNotificationPlugin.class);
                   super.onCreate(savedInstanceState);
+
+                  try {
+                      Window window = getWindow();
+                      WindowCompat.setDecorFitsSystemWindows(window, false);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          window.setStatusBarColor(Color.TRANSPARENT);
+                          window.setNavigationBarColor(Color.TRANSPARENT);
+                      }
+                      View decorView = window.getDecorView();
+                      WindowInsetsControllerCompat controller =
+                          WindowCompat.getInsetsController(window, decorView);
+                      if (controller != null) {
+                          controller.setAppearanceLightStatusBars(true);
+                          controller.setAppearanceLightNavigationBars(true);
+                      }
+                  } catch (Exception ignored) {
+                  }
 
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                       if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -522,6 +544,29 @@ jobs:
               m = m.replace("</application>", "    " + receiver_tag + "\n  </application>", 1)
           open(manifest_path, "w", encoding="utf-8").write(m)
           print("Permissions & receiver ensured in AndroidManifest.xml")
+          PY
+
+      - name: Configure edge-to-edge system bars in styles.xml
+        run: |
+          python3 - << 'PY'
+          import pathlib
+
+          for path in pathlib.Path("android/app/src/main/res").rglob("styles.xml"):
+              txt = path.read_text(encoding="utf-8")
+              additions = [
+                  '<item name="android:statusBarColor">@android:color/transparent</item>',
+                  '<item name="android:navigationBarColor">@android:color/transparent</item>',
+                  '<item name="android:windowLightStatusBar">true</item>',
+              ]
+              changed = False
+              for item in additions:
+                  name = item.split('name="')[1].split('"')[0]
+                  if name not in txt and "</style>" in txt:
+                      txt = txt.replace("</style>", f"    {item}\n  </style>", 1)
+                      changed = True
+              if changed:
+                  path.write_text(txt, encoding="utf-8")
+                  print(f"Updated {path}")
           PY
 
       - name: Build Android APK
