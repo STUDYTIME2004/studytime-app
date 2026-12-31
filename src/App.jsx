@@ -21,6 +21,7 @@ import {
   ListPlus,
   Volume2,
   Globe,
+  User,
 } from 'lucide-react';
 import {
   unlockAlarmAudio,
@@ -33,6 +34,7 @@ import {
 const STORAGE_KEY = 'react-lesson-todos-v2';
 const ACTIVE_TIMER_STORAGE_KEY = 'studytime-active-timer-v1';
 const LANG_STORAGE_KEY = 'studytime-lang-v1';
+const ROBOT_GENDER_STORAGE_KEY = 'studytime-robot-gender-v1';
 
 const COPY = {
   en: {
@@ -100,12 +102,16 @@ const COPY = {
     sample2: 'Practice React props and useEffect cleanup',
     sample3: 'Quick untimed task (timers are optional)',
     samplePrev: 'Review yesterday’s unfinished study goal',
+    chooseBuddyTitle: 'Choose Your Study Buddy',
+    chooseBuddySub: 'Pick Male or Female robot companion. You can change this anytime.',
+    maleLabel: 'Male',
+    femaleLabel: 'Female',
     botHi: 'Hi!',
-    botWatching: 'Peek!',
-    botHappy: 'Yay!',
-    botFocused: 'Focus',
-    botAlarm: 'Done!',
-    botNudging: 'Psst!',
+    botThinking: 'Hmm...',
+    botPointing: 'Focus!',
+    botHappy: 'Nice!',
+    botAlarm: 'Time up!',
+    botOverdue: 'Overdue!',
     botPoke: 'Hehe!',
     months: [
       'January', 'February', 'March', 'April', 'May', 'June',
@@ -178,12 +184,16 @@ const COPY = {
     sample2: 'مراجعة محاضرات الجراحة والـ OSCE',
     sample3: 'مهمة سريعة بدون مؤقت',
     samplePrev: 'مراجعة هدف دراسي متبقٍ من أمس',
+    chooseBuddyTitle: 'اختر رفيقك الدراسي',
+    chooseBuddySub: 'اختر روبوت ولد أو بنت ويمكنك التغيير في أي وقت.',
+    maleLabel: 'ذكر',
+    femaleLabel: 'أنثى',
     botHi: 'أهلاً!',
-    botWatching: 'أراقب!',
-    botHappy: 'ياي!',
-    botFocused: 'تركيز',
+    botThinking: 'همم...',
+    botPointing: 'تركيز!',
+    botHappy: 'رائع!',
     botAlarm: 'انتهى!',
-    botNudging: 'بسست!',
+    botOverdue: 'متأخر!',
     botPoke: 'ههه!',
     months: [
       'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -206,16 +216,14 @@ const TIMER_PRESETS_MINUTES = [
   { label: '2h', minutes: 120 },
 ];
 
-// Normalized spots around the viewport + block-hiding cover zones
+// Always-visible safe edge positions (no hiding behind task blocks)
 const ROBOT_SPOTS = [
-  { x: 0.84, y: 0.86, hiding: false },
-  { x: 0.16, y: 0.84, hiding: false },
-  { x: 0.88, y: 0.34, hiding: true },
-  { x: 0.12, y: 0.44, hiding: true },
-  { x: 0.50, y: 0.91, hiding: true },
-  { x: 0.86, y: 0.62, hiding: true },
-  { x: 0.14, y: 0.68, hiding: true },
-  { x: 0.52, y: 0.14, hiding: false },
+  { x: 0.85, y: 0.86 },
+  { x: 0.15, y: 0.86 },
+  { x: 0.86, y: 0.24 },
+  { x: 0.14, y: 0.26 },
+  { x: 0.86, y: 0.56 },
+  { x: 0.14, y: 0.58 },
 ];
 
 // --- Modern Minimal UI Audio (Web Audio API) ---
@@ -323,6 +331,16 @@ function playUiSound(type = 'tap') {
   } catch {}
 }
 
+function isIOSDevice() {
+  try {
+    if (typeof navigator === 'undefined') return false;
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  } catch {
+    return false;
+  }
+}
+
 function toDateKey(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -409,6 +427,15 @@ function loadSavedLanguage() {
   }
 }
 
+function loadSavedRobotGender() {
+  try {
+    const saved = window.localStorage.getItem(ROBOT_GENDER_STORAGE_KEY);
+    return saved === 'male' || saved === 'female' ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
 function loadActiveTimerState() {
   try {
     const raw = window.localStorage.getItem(ACTIVE_TIMER_STORAGE_KEY);
@@ -434,7 +461,10 @@ function saveActiveTimerState(taskId, endTime) {
 }
 
 function playFinishChime() {
+  try { unlockAlarmAudio(); } catch {}
   try { playAlarmChime(); } catch {}
+  // Keep Android's extra punchy chime; avoid double-oscillator conflict on iOS Safari
+  if (isIOSDevice()) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -516,7 +546,7 @@ async function startLiveTimerAlert(taskText, endTimeMs, secondsRemaining, t) {
     } catch {}
   }
 
-  showAppNotification(
+  await showAppNotification(
     t.notifRunningTitle,
     `${taskText} · ${formatDuration(secondsRemaining)} ${t.notifRemaining}`,
     { tag: 'studytime-running', silent: true }
@@ -599,20 +629,23 @@ function loadSavedTasks() {
 }
 
 function RobotBuddy({
-  mood = 'watching',
+  gender = 'male',
+  gesture = 'thinking', // 'wave' | 'thinking' | 'pointing' | 'happy' | 'alarm' | 'poke'
   gaze = { x: 0, y: 0 },
   size = 86,
   floating = false,
-  position = { x: 0.84, y: 0.86 },
+  position = { x: 0.85, y: 0.86 },
   isRunning = false,
-  isHiding = false,
   bubbleText = '',
   onPoke,
 }) {
   const gx = Math.max(-5, Math.min(5, gaze.x * 5));
   const gy = Math.max(-4, Math.min(4, gaze.y * 4));
-  const tilt = Math.max(-10, Math.min(10, gaze.x * 9));
-  const isWaving = mood === 'wave' || mood === 'poke';
+  const tilt = Math.max(-8, Math.min(8, gaze.x * 7));
+  const isFemale = gender === 'female';
+  const isWaving = gesture === 'wave' || gesture === 'poke';
+  const isScratching = gesture === 'thinking';
+  const isPointing = gesture === 'pointing';
 
   return (
     <div
@@ -621,37 +654,47 @@ function RobotBuddy({
           ? {
               left: `${Math.round(position.x * 100)}%`,
               top: `${Math.round(position.y * 100)}%`,
-              transform: `translate(-50%, ${isHiding ? '-18%' : '-50%'}) rotate(${tilt * 0.35}deg)`,
+              transform: `translate(-50%, -50%) rotate(${tilt * 0.35}deg)`,
               transition:
-                'left 1250ms cubic-bezier(0.22, 1, 0.36, 1), top 1250ms cubic-bezier(0.22, 1, 0.36, 1), transform 450ms ease-out',
+                'left 1250ms cubic-bezier(0.22, 1, 0.36, 1), top 1250ms cubic-bezier(0.22, 1, 0.36, 1), transform 380ms ease-out',
             }
           : { transform: `rotate(${tilt * 0.3}deg)`, transition: 'transform 300ms ease-out' }
       }
-      className={floating ? 'fixed z-20 pointer-events-none' : 'relative inline-flex select-none'}
+      className={floating ? 'fixed z-40 pointer-events-none' : 'relative inline-flex select-none'}
     >
       <style>{`
-        @keyframes stBotRunLeft {
+        @keyframes stBotRunL {
           0%, 100% { transform: rotate(22deg) translateY(0px); }
           50% { transform: rotate(-28deg) translateY(-4px); }
         }
-        @keyframes stBotRunRight {
+        @keyframes stBotRunR {
           0%, 100% { transform: rotate(-24deg) translateY(-4px); }
           50% { transform: rotate(26deg) translateY(0px); }
         }
-        @keyframes stBotIdleHop {
+        @keyframes stBotBob {
           0%, 100% { transform: translateY(0px); }
           50% { transform: translateY(-4px); }
         }
-        @keyframes stBotWaveArm {
+        @keyframes stBotWave {
           0%, 100% { transform: rotate(0deg); }
-          25% { transform: rotate(-36deg); }
-          50% { transform: rotate(14deg); }
-          75% { transform: rotate(-30deg); }
+          25% { transform: rotate(-34deg); }
+          50% { transform: rotate(12deg); }
+          75% { transform: rotate(-28deg); }
         }
-        .st-bot-idle { animation: stBotIdleHop 2.4s ease-in-out infinite; }
-        .st-bot-leg-l { transform-origin: 48px 94px; animation: stBotRunLeft 0.42s ease-in-out infinite; }
-        .st-bot-leg-r { transform-origin: 72px 94px; animation: stBotRunRight 0.42s ease-in-out infinite; }
-        .st-bot-wave { transform-origin: 95px 72px; animation: stBotWaveArm 0.85s ease-in-out infinite; }
+        @keyframes stBotScratch {
+          0%, 100% { transform: rotate(0deg); }
+          50% { transform: rotate(-14deg); }
+        }
+        @keyframes stBotPoint {
+          0%, 100% { transform: translateX(0px); }
+          50% { transform: translateX(-5px); }
+        }
+        .st-bot-bob { animation: stBotBob 2.6s ease-in-out infinite; }
+        .st-bot-leg-l { transform-origin: 48px 94px; animation: stBotRunL 0.42s ease-in-out infinite; }
+        .st-bot-leg-r { transform-origin: 72px 94px; animation: stBotRunR 0.42s ease-in-out infinite; }
+        .st-bot-wave { transform-origin: 90px 74px; animation: stBotWave 0.9s ease-in-out infinite; }
+        .st-bot-scratch { transform-origin: 86px 72px; animation: stBotScratch 0.9s ease-in-out infinite; }
+        .st-bot-point { animation: stBotPoint 1.1s ease-in-out infinite; }
       `}</style>
 
       <div className="pointer-events-auto relative flex flex-col items-center">
@@ -669,112 +712,183 @@ function RobotBuddy({
         >
           <svg
             width={size}
-            height={size * 1.08}
-            viewBox="0 0 120 132"
-            className={`${isRunning ? '' : 'st-bot-idle'} overflow-visible drop-shadow-[0_12px_18px_rgba(15,23,42,0.24)]`}
+            height={size * 1.1}
+            viewBox="0 0 120 134"
+            className={`${isRunning ? '' : 'st-bot-bob'} overflow-visible drop-shadow-[0_12px_18px_rgba(15,23,42,0.26)]`}
           >
             <defs>
-              <linearGradient id="stSkin3D" x1="0%" y1="0%" x2="100%" y2="100%">
+              <linearGradient id="stHeadGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#ffffff" />
-                <stop offset="65%" stopColor="#f1f5f9" />
+                <stop offset="70%" stopColor="#f1f5f9" />
                 <stop offset="100%" stopColor="#cbd5e1" />
               </linearGradient>
-              <linearGradient id="stHoodie3D" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#6366f1" />
-                <stop offset="100%" stopColor="#312e81" />
+              <linearGradient id="stMaleJacket" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#334155" />
+                <stop offset="100%" stopColor="#0f172a" />
               </linearGradient>
-              <linearGradient id="stScarf3D" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#fb7185" />
-                <stop offset="100%" stopColor="#e11d48" />
+              <linearGradient id="stFemaleOutfit" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#f472b6" />
+                <stop offset="100%" stopColor="#db2777" />
               </linearGradient>
-              <linearGradient id="stLens3D" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.92" />
-                <stop offset="100%" stopColor="#7dd3fc" stopOpacity="0.35" />
+              <linearGradient id="stHairGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#451a03" />
+                <stop offset="100%" stopColor="#292524" />
+              </linearGradient>
+              <linearGradient id="stLensGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.9" />
+                <stop offset="100%" stopColor="#bae6fd" stopOpacity="0.3" />
               </linearGradient>
             </defs>
 
             {/* Shadow */}
-            <ellipse cx="60" cy="124" rx="26" ry="5" fill="#0f172a" opacity="0.16" />
+            <ellipse cx="60" cy="126" rx="26" ry="5" fill="#0f172a" opacity="0.16" />
 
-            {/* Articulated Legs & Sneakers */}
+            {/* Female Long Back Hair */}
+            {isFemale && (
+              <path
+                d="M22 44 Q14 78 24 102 Q36 96 42 74 L78 74 Q84 96 96 102 Q106 78 98 44 Q60 12 22 44 Z"
+                fill="url(#stHairGrad)"
+              />
+            )}
+
+            {/* Articulated Legs & Shoes */}
             <g className={isRunning ? 'st-bot-leg-l' : ''}>
-              <rect x="44" y="94" width="8" height="16" rx="4" fill="#334155" />
-              <path d="M37 109 Q48 104 54 112 Q54 118 38 118 Q34 114 37 109 Z" fill="#f43f5e" stroke="#ffffff" strokeWidth="1.5" />
+              <rect x="44" y="96" width="8" height="16" rx="4" fill="#334155" />
+              <path
+                d="M36 111 Q47 106 54 114 Q54 120 37 120 Q33 116 36 111 Z"
+                fill={isFemale ? '#ec4899' : '#2563eb'}
+                stroke="#ffffff"
+                strokeWidth="1.5"
+              />
             </g>
             <g className={isRunning ? 'st-bot-leg-r' : ''}>
-              <rect x="68" y="94" width="8" height="16" rx="4" fill="#334155" />
-              <path d="M66 112 Q72 104 83 109 Q86 114 82 118 Q66 118 66 112 Z" fill="#f43f5e" stroke="#ffffff" strokeWidth="1.5" />
+              <rect x="68" y="96" width="8" height="16" rx="4" fill="#334155" />
+              <path
+                d="M66 114 Q73 106 84 111 Q87 116 83 120 Q66 120 66 114 Z"
+                fill={isFemale ? '#ec4899' : '#2563eb'}
+                stroke="#ffffff"
+                strokeWidth="1.5"
+              />
             </g>
 
-            {/* Hoodie Torso */}
-            <path d="M35 72 Q60 66 85 72 L89 98 Q60 105 31 98 Z" fill="url(#stHoodie3D)" stroke="#c7d2fe" strokeWidth="2" />
-            {/* Hoodie Pocket & Drawstrings */}
-            <path d="M44 87 Q60 92 76 87 L74 97 Q60 101 46 97 Z" fill="#4338ca" opacity="0.7" />
-            <line x1="54" y1="74" x2="54" y2="85" stroke="#e0e7ff" strokeWidth="2" strokeLinecap="round" />
-            <line x1="66" y1="74" x2="66" y2="85" stroke="#e0e7ff" strokeWidth="2" strokeLinecap="round" />
+            {/* Clothes / Torso */}
+            {isFemale ? (
+              <>
+                <path d="M36 72 Q60 66 84 72 L94 102 Q60 109 26 102 Z" fill="url(#stFemaleOutfit)" stroke="#fbcfe8" strokeWidth="2" />
+                <path d="M46 72 Q60 80 74 72" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
+                <circle cx="60" cy="82" r="2.6" fill="#fbcfe8" />
+                <circle cx="60" cy="90" r="2.6" fill="#fbcfe8" />
+              </>
+            ) : (
+              <>
+                <path d="M34 72 Q60 67 86 72 L89 101 Q60 106 31 101 Z" fill="url(#stMaleJacket)" stroke="#64748b" strokeWidth="2" />
+                {/* White shirt + cool tie */}
+                <path d="M51 71 L60 88 L69 71 Z" fill="#f8fafc" />
+                <path d="M58 72 L62 72 L63 85 L60 90 L57 85 Z" fill="#ef4444" />
+                <line x1="48" y1="73" x2="48" y2="100" stroke="#475569" strokeWidth="1.5" />
+                <line x1="72" y1="73" x2="72" y2="100" stroke="#475569" strokeWidth="1.5" />
+              </>
+            )}
 
-            {/* Left Sleeve + Glove */}
-            <path d="M35 76 Q17 85 22 97" fill="none" stroke="url(#stHoodie3D)" strokeWidth="9.5" strokeLinecap="round" />
-            <circle cx="22" cy="98" r="5.2" fill="#f8fafc" stroke="#4f46e5" strokeWidth="1.8" />
-
-            {/* Right Waving Sleeve + Glove */}
-            <g className={isWaving ? 'st-bot-wave' : ''}>
-              <path d="M85 76 Q107 62 103 40" fill="none" stroke="url(#stHoodie3D)" strokeWidth="9.5" strokeLinecap="round" />
-              <circle cx="103" cy="38" r="6" fill="#f8fafc" stroke="#4f46e5" strokeWidth="1.8" />
-            </g>
-
-            {/* Cozy Scarf */}
-            <rect x="38" y="66" width="44" height="9" rx="4.5" fill="url(#stScarf3D)" />
-            <path d="M71 72 L77 88 L69 87 L65 73 Z" fill="#e11d48" />
-
-            {/* Antenna + Beret Cap */}
-            <line x1="60" y1="12" x2="60" y2="27" stroke="#4f46e5" strokeWidth="3.5" strokeLinecap="round" />
-            <circle cx="60" cy="10" r="5.2" fill={mood === 'alarm' ? '#f59e0b' : '#34d399'} />
-            <path d="M27 37 Q60 15 93 37 Q60 32 27 37 Z" fill="#1e1b4b" />
-
-            {/* Cute Rounded Head */}
-            <rect x="25" y="28" width="70" height="44" rx="21" fill="url(#stSkin3D)" stroke="#4f46e5" strokeWidth="3" />
-            <path d="M40 33 Q60 29 80 33" fill="none" stroke="#ffffff" strokeWidth="2.8" strokeLinecap="round" opacity="0.9" />
-
-            {/* Rosy Cheeks */}
-            <ellipse cx="36" cy="58" rx="6" ry="3.4" fill="#fb7185" opacity={mood === 'happy' || mood === 'poke' ? '0.95' : '0.6'} />
-            <ellipse cx="84" cy="58" rx="6" ry="3.4" fill="#fb7185" opacity={mood === 'happy' || mood === 'poke' ? '0.95' : '0.6'} />
-
-            {/* Cute Glasses + Expressive Eyes */}
-            <g transform={`translate(${gx * 0.55}, ${gy * 0.4})`}>
-              <rect x="32" y="38" width="24" height="18" rx="8.5" fill="url(#stLens3D)" stroke="#1e1b4b" strokeWidth="2.8" />
-              <rect x="64" y="38" width="24" height="18" rx="8.5" fill="url(#stLens3D)" stroke="#1e1b4b" strokeWidth="2.8" />
-              <line x1="56" y1="47" x2="64" y2="47" stroke="#1e1b4b" strokeWidth="2.8" />
-
-              {mood === 'happy' || mood === 'poke' ? (
+            {/* Left Arm (Points when focusing) */}
+            <g className={isPointing ? 'st-bot-point' : ''}>
+              {isPointing ? (
                 <>
-                  <path d="M38 50 Q44 42 50 50" fill="none" stroke="#0f172a" strokeWidth="3.2" strokeLinecap="round" />
-                  <path d="M70 50 Q76 42 82 50" fill="none" stroke="#0f172a" strokeWidth="3.2" strokeLinecap="round" />
+                  <path d="M34 76 L11 72" fill="none" stroke={isFemale ? '#ec4899' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
+                  <circle cx="9" cy="72" r="4.8" fill="#f8fafc" stroke={isFemale ? '#db2777' : '#334155'} strokeWidth="1.6" />
                 </>
-              ) : mood === 'alarm' ? (
+              ) : (
                 <>
-                  <circle cx="44" cy="47.5" r="5.2" fill="#f59e0b" />
-                  <circle cx="76" cy="47.5" r="5.2" fill="#f59e0b" />
+                  <path d="M34 76 Q18 85 22 97" fill="none" stroke={isFemale ? '#ec4899' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
+                  <circle cx="22" cy="98" r="5" fill="#f8fafc" stroke={isFemale ? '#db2777' : '#334155'} strokeWidth="1.6" />
+                </>
+              )}
+            </g>
+
+            {/* Right Arm (Waves on welcome/overdue, scratches head when thinking) */}
+            {isScratching ? (
+              <g className="st-bot-scratch">
+                <path d="M86 76 Q105 60 88 35" fill="none" stroke={isFemale ? '#ec4899' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
+                <circle cx="87" cy="34" r="5.2" fill="#f8fafc" stroke={isFemale ? '#db2777' : '#334155'} strokeWidth="1.6" />
+              </g>
+            ) : (
+              <g className={isWaving ? 'st-bot-wave' : ''}>
+                <path d="M86 76 Q106 62 103 42" fill="none" stroke={isFemale ? '#ec4899' : '#1e293b'} strokeWidth="8.5" strokeLinecap="round" />
+                <circle cx="103" cy="40" r="5.5" fill="#f8fafc" stroke={isFemale ? '#db2777' : '#334155'} strokeWidth="1.6" />
+              </g>
+            )}
+
+            {/* Antenna */}
+            <line x1="60" y1="11" x2="60" y2="27" stroke={isFemale ? '#ec4899' : '#334155'} strokeWidth="3.2" strokeLinecap="round" />
+            <circle cx="60" cy="9" r="4.8" fill={gesture === 'alarm' ? '#f59e0b' : '#10b981'} />
+
+            {/* Rounded Head */}
+            <rect x="25" y="28" width="70" height="44" rx="21" fill="url(#stHeadGrad)" stroke={isFemale ? '#ec4899' : '#334155'} strokeWidth="2.8" />
+            <path d="M40 33 Q60 29 80 33" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.9" />
+
+            {/* Female Bangs & Bow */}
+            {isFemale && (
+              <>
+                <path d="M27 42 Q42 22 60 32 Q78 22 93 42 Q78 30 60 37 Q42 30 27 42 Z" fill="url(#stHairGrad)" />
+                <g transform="translate(80, 26) rotate(14)">
+                  <ellipse cx="-6" cy="0" rx="6.5" ry="4" fill="#f43f5e" />
+                  <ellipse cx="6" cy="0" rx="6.5" ry="4" fill="#f43f5e" />
+                  <circle cx="0" cy="0" r="2.8" fill="#ffe4e6" />
+                </g>
+              </>
+            )}
+
+            {/* Cheeks */}
+            <ellipse cx="36" cy="58" rx="5.5" ry="3.2" fill="#fb7185" opacity={isFemale ? '0.85' : '0.5'} />
+            <ellipse cx="84" cy="58" rx="5.5" ry="3.2" fill="#fb7185" opacity={isFemale ? '0.85' : '0.5'} />
+
+            {/* Glasses + Eyes */}
+            <g transform={`translate(${gx * 0.55}, ${gy * 0.4})`}>
+              <rect x="32" y="38" width="24" height="18" rx="8" fill="url(#stLensGrad)" stroke="#1e293b" strokeWidth="2.6" />
+              <rect x="64" y="38" width="24" height="18" rx="8" fill="url(#stLensGrad)" stroke="#1e293b" strokeWidth="2.6" />
+              <line x1="56" y1="47" x2="64" y2="47" stroke="#1e293b" strokeWidth="2.6" />
+
+              {gesture === 'happy' || gesture === 'poke' ? (
+                <>
+                  <path d="M38 50 Q44 42 50 50" fill="none" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+                  <path d="M70 50 Q76 42 82 50" fill="none" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+                </>
+              ) : gesture === 'alarm' ? (
+                <>
+                  <circle cx="44" cy="47.5" r="5" fill="#f59e0b" />
+                  <circle cx="76" cy="47.5" r="5" fill="#f59e0b" />
                   <circle cx="44" cy="47.5" r="2" fill="#0f172a" />
                   <circle cx="76" cy="47.5" r="2" fill="#0f172a" />
                 </>
               ) : (
                 <>
-                  <circle cx={44 + gx * 0.65} cy={47.5 + gy * 0.65} r="4.8" fill="#0f172a" />
-                  <circle cx={76 + gx * 0.65} cy={47.5 + gy * 0.65} r="4.8" fill="#0f172a" />
-                  <circle cx={45.9 + gx * 0.65} cy={45.4 + gy * 0.65} r="2.1" fill="#ffffff" />
-                  <circle cx={77.9 + gx * 0.65} cy={45.4 + gy * 0.65} r="2.1" fill="#ffffff" />
+                  <circle cx={44 + gx * 0.65} cy={47.5 + gy * 0.65} r="4.6" fill="#0f172a" />
+                  <circle cx={76 + gx * 0.65} cy={47.5 + gy * 0.65} r="4.6" fill="#0f172a" />
+                  <circle cx={45.8 + gx * 0.65} cy={45.5 + gy * 0.65} r="1.9" fill="#ffffff" />
+                  <circle cx={77.8 + gx * 0.65} cy={45.5 + gy * 0.65} r="1.9" fill="#ffffff" />
                 </>
               )}
             </g>
 
-            {/* Cute Mouth */}
-            {mood === 'alarm' ? (
-              <circle cx="60" cy="63" r="4" fill="#f59e0b" />
-            ) : mood === 'nudging' ? (
-              <path d="M54 63.5 Q60 60.5 66 63.5" fill="none" stroke="#e11d48" strokeWidth="2.6" strokeLinecap="round" />
+            {/* Male Mustache */}
+            {!isFemale && (
+              <path
+                d="M47 60 Q54 55 60 60 Q66 55 73 60 Q67 64 60 61 Q53 64 47 60 Z"
+                fill="#1e293b"
+              />
+            )}
+
+            {/* Mouth */}
+            {gesture === 'alarm' ? (
+              <circle cx="60" cy="64.5" r="3.8" fill="#f59e0b" />
             ) : (
-              <path d="M53 61.5 Q60 67.5 67 61.5" fill="none" stroke="#e11d48" strokeWidth="2.7" strokeLinecap="round" />
+              <path
+                d={isFemale ? 'M53 62 Q60 67.5 67 62' : 'M54 64 Q60 67.5 66 64'}
+                fill="none"
+                stroke={isFemale ? '#e11d48' : '#334155'}
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
             )}
           </svg>
         </button>
@@ -783,7 +897,7 @@ function RobotBuddy({
   );
 }
 
-function SplashScreen({ onFinish, t, gaze }) {
+function SplashScreen({ onFinish, t, gaze, robotGender }) {
   const [fadingOut, setFadingOut] = useState(false);
 
   useEffect(() => {
@@ -812,7 +926,8 @@ function SplashScreen({ onFinish, t, gaze }) {
     >
       <div className="mb-3 flex items-center justify-center">
         <RobotBuddy
-          mood="wave"
+          gender={robotGender || 'male'}
+          gesture="wave"
           gaze={gaze}
           size={128}
           bubbleText={t.botHi}
@@ -838,12 +953,12 @@ function SplashScreen({ onFinish, t, gaze }) {
   );
 }
 
-function LanguagePickerModal({ onSelect, gaze }) {
+function LanguagePickerModal({ onSelect, gaze, robotGender }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
       <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl ring-1 ring-slate-200">
         <div className="mx-auto mb-2 flex justify-center">
-          <RobotBuddy mood="wave" gaze={gaze} size={96} />
+          <RobotBuddy gender={robotGender || 'male'} gesture="wave" gaze={gaze} size={94} />
         </div>
         <h2 className="text-xl font-bold text-slate-900">اختر اللغة · Choose Language</h2>
         <p className="mt-1.5 text-xs text-slate-500">
@@ -863,6 +978,35 @@ function LanguagePickerModal({ onSelect, gaze }) {
             className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-bold text-slate-800 hover:bg-slate-100"
           >
             English
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RobotGenderModal({ onSelect, gaze, t }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl ring-1 ring-slate-200">
+        <h2 className="text-xl font-bold text-slate-900">{t.chooseBuddyTitle}</h2>
+        <p className="mt-1.5 text-xs text-slate-500">{t.chooseBuddySub}</p>
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => onSelect('male')}
+            className="flex flex-col items-center rounded-2xl border border-slate-200 bg-slate-50 p-3 hover:border-indigo-300 hover:bg-indigo-50/50"
+          >
+            <RobotBuddy gender="male" gesture="wave" gaze={gaze} size={76} />
+            <span className="mt-1 text-sm font-bold text-slate-800">{t.maleLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelect('female')}
+            className="flex flex-col items-center rounded-2xl border border-slate-200 bg-slate-50 p-3 hover:border-pink-300 hover:bg-pink-50/50"
+          >
+            <RobotBuddy gender="female" gesture="wave" gaze={gaze} size={76} />
+            <span className="mt-1 text-sm font-bold text-slate-800">{t.femaleLabel}</span>
           </button>
         </div>
       </div>
@@ -1272,7 +1416,7 @@ function TodoItem({
 
   return (
     <div
-      className={`relative z-30 rounded-2xl border bg-white p-3 shadow-sm sm:px-4 ${
+      className={`rounded-2xl border bg-white p-3 shadow-sm sm:px-4 ${
         isRunning
           ? 'border-indigo-300 ring-2 ring-indigo-100'
           : isFinishedTimer
@@ -1401,6 +1545,7 @@ export default function App() {
   const isNative = Boolean(getNativePlugins());
   const todayKey = getTodayKey();
   const [language, setLanguage] = useState(() => loadSavedLanguage());
+  const [robotGender, setRobotGender] = useState(() => loadSavedRobotGender());
   const t = COPY[language || 'en'];
 
   const [tasks, setTasks] = useState(() => loadSavedTasks());
@@ -1420,6 +1565,7 @@ export default function App() {
   const [reminderDismissed, setReminderDismissed] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
   const [showLanguagePicker, setShowLanguagePicker] = useState(false);
+  const [showGenderPicker, setShowGenderPicker] = useState(false);
   const [nextPromptTaskId, setNextPromptTaskId] = useState(null);
   const [finishedBannerText, setFinishedBannerText] = useState(null);
 
@@ -1436,7 +1582,7 @@ export default function App() {
   const copyRef = useRef(t);
   copyRef.current = t;
 
-  function triggerRobotReaction(mood, durationMs = 2000, soundType = null) {
+  function triggerRobotReaction(mood, durationMs = 2200, soundType = null) {
     if (soundType) playUiSound(soundType);
     setRobotReaction(mood);
     if (reactionTimeoutRef.current) window.clearTimeout(reactionTimeoutRef.current);
@@ -1464,9 +1610,20 @@ export default function App() {
   useEffect(() => {
     const roamInterval = window.setInterval(() => {
       runToNextSpot();
-    }, 5200);
+    }, 6500);
     return () => window.clearInterval(roamInterval);
   }, []);
+
+  // iOS/Web safety net: keep re-chiming gently while the Stop Alarm banner is open
+  useEffect(() => {
+    if (!finishedBannerText) return;
+    const repeatId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        playFinishChime();
+      }
+    }, 4500);
+    return () => window.clearInterval(repeatId);
+  }, [finishedBannerText]);
 
   useEffect(() => {
     function updateGaze(clientX, clientY) {
@@ -1515,8 +1672,10 @@ export default function App() {
     setShowSplash(false);
     if (!loadSavedLanguage()) {
       setShowLanguagePicker(true);
+    } else if (!loadSavedRobotGender()) {
+      setShowGenderPicker(true);
     } else {
-      triggerRobotReaction('wave', 2200, 'chirp');
+      triggerRobotReaction('wave', 2400, 'chirp');
     }
   }
 
@@ -1524,7 +1683,18 @@ export default function App() {
     setLanguage(nextLang);
     try { window.localStorage.setItem(LANG_STORAGE_KEY, nextLang); } catch {}
     setShowLanguagePicker(false);
-    triggerRobotReaction('happy', 2000, 'chirp');
+    if (!loadSavedRobotGender()) {
+      setShowGenderPicker(true);
+    } else {
+      triggerRobotReaction('happy', 2000, 'chirp');
+    }
+  }
+
+  function handleSelectRobotGender(nextGender) {
+    setRobotGender(nextGender);
+    try { window.localStorage.setItem(ROBOT_GENDER_STORAGE_KEY, nextGender); } catch {}
+    setShowGenderPicker(false);
+    triggerRobotReaction('wave', 2200, 'chirp');
   }
 
   function toggleLanguage() {
@@ -1556,7 +1726,7 @@ export default function App() {
   }, [isNative]);
 
   useEffect(() => {
-    function finishTaskTimer(taskId, taskText) {
+    async function finishTaskTimer(taskId, taskText) {
       const currentCopy = copyRef.current;
       setTasks((prev) => prev.map((tItem) => (tItem.id === taskId ? { ...tItem, remainingSeconds: 0 } : tItem)));
       setActiveTaskId(null);
@@ -1565,7 +1735,7 @@ export default function App() {
       setFinishedBannerText(taskText || currentCopy.appName);
       triggerRobotReaction('alarm', 5000);
       playFinishChime();
-      showAppNotification(
+      await showAppNotification(
         currentCopy.notifFinishedTitle,
         `${currentCopy.notifFinishedBody}: "${taskText || currentCopy.appName}".`,
         { tag: 'studytime-finish', renotify: true, requireInteraction: true }
@@ -1586,6 +1756,7 @@ export default function App() {
             setActiveTaskId(null);
             setActiveEndTime(null);
             triggerRobotReaction('alarm', 5000);
+            playFinishChime();
             showAppNotification(
               currentCopy.notifFinishedTitle,
               currentCopy.notifMissedBody,
@@ -1793,7 +1964,7 @@ export default function App() {
       setActiveTaskId(id); setActiveEndTime(nextEnd); setLastFocusedTaskId(id);
       try { saveTimerEnd(durationMs); } catch {}
       startLiveTimerAlert(target.text, nextEnd, secondsToRun, t);
-      triggerRobotReaction('focused', 2200, 'tap');
+      triggerRobotReaction('pointing', 2200, 'tap');
     }
   }
 
@@ -1863,27 +2034,27 @@ export default function App() {
   const selectedDateLabel = formatDateHeading(selectedDate, t);
   const headerTitle = t.dir === 'rtl' ? `${t.goalsLabel} ${selectedDateLabel}` : `${selectedDateLabel}'s ${t.goalsLabel}`;
 
-  const currentSpot = ROBOT_SPOTS[robotSpotIdx];
-  const baseRobotMood = finishedBannerText
+  // Context-aware gestures: wave only on welcome/overdue, point while focusing, scratch head otherwise
+  const baseGesture = finishedBannerText
     ? 'alarm'
     : activeTaskId
-      ? 'focused'
+      ? 'pointing'
       : overdueTasks.length > 0
-        ? 'nudging'
-        : 'watching';
-  const currentRobotMood = robotReaction || baseRobotMood;
+        ? 'wave'
+        : 'thinking';
+  const currentGesture = robotReaction || baseGesture;
   const bubbleText =
-    currentRobotMood === 'poke'
+    currentGesture === 'poke'
       ? t.botPoke
-      : currentRobotMood === 'happy'
+      : currentGesture === 'happy'
         ? t.botHappy
-        : currentRobotMood === 'focused'
-          ? t.botFocused
-          : currentRobotMood === 'alarm'
+        : currentGesture === 'pointing'
+          ? t.botPointing
+          : currentGesture === 'alarm'
             ? t.botAlarm
-            : currentRobotMood === 'nudging'
-              ? t.botNudging
-              : t.botWatching;
+            : currentGesture === 'wave'
+              ? (overdueTasks.length > 0 ? t.botOverdue : t.botHi)
+              : t.botThinking;
 
   return (
     <div
@@ -1895,8 +2066,8 @@ export default function App() {
       }}
       className="min-h-dvh w-full select-none bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 px-4 py-6 font-sans text-slate-900 sm:py-10"
     >
-      <div className="relative z-30 mx-auto max-w-2xl">
-        <header className="relative z-30 mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mx-auto max-w-2xl">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3">
             <button type="button" onClick={() => setIsCalendarOpen(true)} className="relative inline-flex items-center gap-2 rounded-2xl bg-white px-3 py-2.5 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-slate-200/80">
               <Calendar className="h-4 w-4 text-indigo-600" />
@@ -1917,6 +2088,15 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowGenderPicker(true)}
+              title={t.chooseBuddyTitle}
+              className="inline-flex items-center gap-1 rounded-xl bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200/80 hover:bg-slate-50"
+            >
+              <User className="h-3.5 w-3.5 text-indigo-600" />
+              <span className="hidden sm:inline">{(robotGender || 'male') === 'female' ? t.femaleLabel : t.maleLabel}</span>
+            </button>
             <button
               type="button"
               onClick={toggleLanguage}
@@ -1984,7 +2164,7 @@ export default function App() {
           </div>
         )}
 
-        <main className="relative z-30 space-y-5 rounded-3xl bg-white/95 p-4 shadow-lg shadow-slate-200/50 ring-1 ring-slate-200/60 backdrop-blur sm:p-6">
+        <main className="space-y-5 rounded-3xl bg-white/90 p-4 shadow-lg shadow-slate-200/50 ring-1 ring-slate-200/60 backdrop-blur sm:p-6">
           {showFocusBanner && (
             <ActiveFocusBanner
               task={focusTask}
@@ -2013,7 +2193,7 @@ export default function App() {
                     setActiveTaskId(nextPromptTask.id); setActiveEndTime(nextEnd); setLastFocusedTaskId(nextPromptTask.id); setNextPromptTaskId(null);
                     try { saveTimerEnd(durationMs); } catch {}
                     startLiveTimerAlert(nextPromptTask.text, nextEnd, 1800, t);
-                    triggerRobotReaction('focused', 2200, 'tap');
+                    triggerRobotReaction('pointing', 2200, 'tap');
                   }} className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white">{t.start30m}</button>
                 )}
                 <button type="button" onClick={() => setNextPromptTaskId(null)} className="rounded-lg p-1 text-indigo-400"><X className="h-4 w-4" /></button>
@@ -2080,19 +2260,19 @@ export default function App() {
           )}
         </main>
 
-        <footer className="relative z-30 mt-4 flex flex-wrap items-center justify-center gap-2 text-center text-xs text-slate-400">
+        <footer className="mt-4 flex flex-wrap items-center justify-center gap-2 text-center text-xs text-slate-400">
           <span>{t.footerSaved}</span>
           <button type="button" onClick={() => setShowSplash(true)} className="font-medium text-indigo-500 underline">{t.replayIntro}</button>
         </footer>
       </div>
 
-      {!showSplash && !showLanguagePicker && (
+      {!showSplash && !showLanguagePicker && !showGenderPicker && (
         <RobotBuddy
           floating
-          position={currentSpot}
+          gender={robotGender || 'male'}
+          position={ROBOT_SPOTS[robotSpotIdx]}
           isRunning={robotRunning}
-          isHiding={currentSpot.hiding}
-          mood={currentRobotMood}
+          gesture={currentGesture}
           gaze={robotGaze}
           bubbleText={bubbleText}
           size={86}
@@ -2103,8 +2283,9 @@ export default function App() {
         />
       )}
 
-      {showSplash && <SplashScreen onFinish={handleSplashFinish} t={t} gaze={robotGaze} />}
-      {!showSplash && showLanguagePicker && <LanguagePickerModal onSelect={handleSelectLanguage} gaze={robotGaze} />}
+      {showSplash && <SplashScreen onFinish={handleSplashFinish} t={t} gaze={robotGaze} robotGender={robotGender} />}
+      {!showSplash && showLanguagePicker && <LanguagePickerModal onSelect={handleSelectLanguage} gaze={robotGaze} robotGender={robotGender} />}
+      {!showSplash && !showLanguagePicker && showGenderPicker && <RobotGenderModal onSelect={handleSelectRobotGender} gaze={robotGaze} t={t} />}
 
       {isCalendarOpen && (
         <CalendarPanel selectedDate={selectedDate} onSelectDate={setSelectedDate} onClose={() => setIsCalendarOpen(false)} tasksByDate={tasksByDate} todayKey={todayKey} t={t} />
